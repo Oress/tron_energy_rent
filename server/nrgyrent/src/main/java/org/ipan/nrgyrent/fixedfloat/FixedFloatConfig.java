@@ -12,10 +12,10 @@ import java.time.Duration;
 @Component
 @ConfigurationProperties(prefix = "app.fixedfloat")
 public class FixedFloatConfig {
-    static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(15);
-    static final Duration DEFAULT_WRITE_TIMEOUT = Duration.ofSeconds(15);
-    static final Duration DEFAULT_READ_TIMEOUT = Duration.ofSeconds(30);
-    static final Duration DEFAULT_CALL_TIMEOUT = Duration.ofSeconds(45);
+    static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(30);
+    static final Duration DEFAULT_WRITE_TIMEOUT = Duration.ofSeconds(30);
+    static final Duration DEFAULT_READ_TIMEOUT = Duration.ofSeconds(60);
+    static final Duration DEFAULT_CALL_TIMEOUT = Duration.ofSeconds(90);
 
     private String baseUrl = "https://ff.io/api/v2";
     private String apiKey;
