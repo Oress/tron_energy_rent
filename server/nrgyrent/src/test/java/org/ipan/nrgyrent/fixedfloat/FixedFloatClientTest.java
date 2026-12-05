@@ -19,7 +19,9 @@ import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -40,6 +42,7 @@ class FixedFloatClientTest {
     private String contentLength;
     private String accept;
     private int httpStatus = 200;
+    private volatile long responseDelayMs = 0;
     private String response = """
             {"code":0,"data":{"id":"ABC123","token":"secret-token","type":"float","status":"NEW",
              "from":{"code":"USDTTRC","network":"TRX","amount":"8.500001","address":"from"},
@@ -60,6 +63,13 @@ class FixedFloatClientTest {
             contentType = exchange.getRequestHeaders().getFirst("Content-Type");
             contentLength = exchange.getRequestHeaders().getFirst("Content-Length");
             accept = exchange.getRequestHeaders().getFirst("Accept");
+            if (responseDelayMs > 0) {
+                try {
+                    Thread.sleep(responseDelayMs);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             exchange.getResponseHeaders().add("Retry-After", "0");
             exchange.getResponseHeaders().add("Location", "/create");
             byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
@@ -266,5 +276,44 @@ class FixedFloatClientTest {
             logger.setLevel(previousLevel);
             captured.stop();
         }
+    }
+
+    @Test void configuresExplicitHttpTimeoutsAboveOkHttpTenSecondDefault() {
+        var http = client.httpClient();
+        assertEquals(15_000, http.connectTimeoutMillis());
+        assertEquals(15_000, http.writeTimeoutMillis());
+        assertEquals(30_000, http.readTimeoutMillis());
+        assertEquals(45_000, http.callTimeoutMillis());
+        assertFalse(http.retryOnConnectionFailure());
+        assertFalse(http.followRedirects());
+        assertFalse(http.followSslRedirects());
+    }
+
+    @Test void fallsBackToDefaultTimeoutsWhenConfigValuesAreNull() {
+        config.setConnectTimeout(null);
+        config.setWriteTimeout(null);
+        config.setReadTimeout(null);
+        config.setCallTimeout(null);
+        var http = new FixedFloatClient(config).httpClient();
+        assertEquals(15_000, http.connectTimeoutMillis());
+        assertEquals(15_000, http.writeTimeoutMillis());
+        assertEquals(30_000, http.readTimeoutMillis());
+        assertEquals(45_000, http.callTimeoutMillis());
+    }
+
+    @Test void appliesConfiguredReadTimeoutWithoutReplayingOrderCreation() throws Exception {
+        responseDelayMs = 200;
+
+        config.setReadTimeout(Duration.ofMillis(50));
+        config.setCallTimeout(Duration.ofSeconds(5));
+        client = new FixedFloatClient(config);
+        assertThrows(SocketTimeoutException.class, () -> client.createOrder(BigDecimal.TEN, "payout"));
+        assertEquals(1, calls.get());
+
+        config.setReadTimeout(Duration.ofSeconds(2));
+        client = new FixedFloatClient(config);
+        FixedFloatOrder order = client.createOrder(BigDecimal.TEN, "payout");
+        assertEquals("ABC123", order.id());
+        assertEquals(2, calls.get());
     }
 }

@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 @Component
@@ -24,10 +25,7 @@ public class FixedFloatClient {
     private final FixedFloatConfig config;
     private final FixedFloatRateLimiter rateLimiter;
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
-    // Creating an order is not idempotent. Never replay POST requests or forward credentials on redirects.
-    private final OkHttpClient http = new OkHttpClient.Builder()
-            .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)
-            .callTimeout(30, TimeUnit.SECONDS).build();
+    private final OkHttpClient http;
 
     @Autowired
     public FixedFloatClient(FixedFloatConfig config) {
@@ -37,6 +35,20 @@ public class FixedFloatClient {
     FixedFloatClient(FixedFloatConfig config, FixedFloatRateLimiter rateLimiter) {
         this.config = config;
         this.rateLimiter = rateLimiter;
+        // Creating an order is not idempotent. Never replay POST requests or forward credentials on redirects.
+        this.http = new OkHttpClient.Builder()
+                .retryOnConnectionFailure(false)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .connectTimeout(Objects.requireNonNullElse(config.getConnectTimeout(), FixedFloatConfig.DEFAULT_CONNECT_TIMEOUT))
+                .writeTimeout(Objects.requireNonNullElse(config.getWriteTimeout(), FixedFloatConfig.DEFAULT_WRITE_TIMEOUT))
+                .readTimeout(Objects.requireNonNullElse(config.getReadTimeout(), FixedFloatConfig.DEFAULT_READ_TIMEOUT))
+                .callTimeout(Objects.requireNonNullElse(config.getCallTimeout(), FixedFloatConfig.DEFAULT_CALL_TIMEOUT))
+                .build();
+    }
+
+    OkHttpClient httpClient() {
+        return http;
     }
 
     public FixedFloatOrder createOrder(BigDecimal amount, String payoutAddress) throws IOException {
