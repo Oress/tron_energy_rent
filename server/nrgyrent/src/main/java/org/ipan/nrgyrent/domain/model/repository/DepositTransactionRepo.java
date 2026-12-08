@@ -13,12 +13,15 @@ import org.springframework.transaction.annotation.Transactional;
 import jakarta.persistence.LockModeType;
 import org.ipan.nrgyrent.domain.model.DepositStatus;
 import org.ipan.nrgyrent.domain.model.UsdtExchangeProvider;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 
 @Repository
 public interface DepositTransactionRepo extends JpaRepository<DepositTransaction, Long> {
     List<DepositTransaction> findByExchangeProviderAndStatusIn(UsdtExchangeProvider provider, Collection<DepositStatus> statuses);
+
+    List<DepositTransaction> findByStatusAndNextPreparationRetryAtLessThanEqual(DepositStatus status, Instant now);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from DepositTransaction d where d.id = :id")

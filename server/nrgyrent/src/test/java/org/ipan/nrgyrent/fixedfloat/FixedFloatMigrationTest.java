@@ -5,6 +5,7 @@ import liquibase.Contexts;
 import liquibase.LabelExpression;
 import liquibase.database.jvm.JdbcConnection;
 import liquibase.resource.ClassLoaderResourceAccessor;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -43,6 +44,25 @@ class FixedFloatMigrationTest {
                 assertThrows(SQLException.class, () -> statement.execute("insert into nrg_ff_review_notifications values (2, 99, CURRENT_TIMESTAMP)"));
                 statement.execute("insert into nrg_ff_review_notifications values (2, 100, CURRENT_TIMESTAMP)");
                 assertThrows(SQLException.class, () -> statement.execute("insert into nrg_ff_review_notifications values (999, 99, CURRENT_TIMESTAMP)"));
+            }
+        }
+    }
+
+    @Test
+    void addsPreparationRetryColumnsWithoutAlteringExistingFailedRows() throws Exception {
+        try (var connection = DriverManager.getConnection("jdbc:h2:mem:ffmigration13;MODE=PostgreSQL;NON_KEYWORDS=VALUE", "sa", "")) {
+            var statement = connection.createStatement();
+            statement.execute("create table nrg_deposit_transactions (id bigint primary key, status varchar(255))");
+            statement.execute("insert into nrg_deposit_transactions values (1099, 'USDT_EXCHANGE_PREPARATION_FAILED')");
+            try (var liquibase = new Liquibase("db/changelog/changelog-1.3.xml",
+                    new ClassLoaderResourceAccessor(), new JdbcConnection(connection))) {
+                liquibase.update(new Contexts(), new LabelExpression());
+                var rows = statement.executeQuery(
+                        "select status, preparation_retry_count, next_preparation_retry_at from nrg_deposit_transactions where id=1099");
+                assertTrue(rows.next());
+                assertEquals("USDT_EXCHANGE_PREPARATION_FAILED", rows.getString(1));
+                assertEquals(0, rows.getInt(2));
+                assertNull(rows.getTimestamp(3));
             }
         }
     }

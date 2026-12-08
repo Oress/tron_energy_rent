@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 
 @Entity
 @Getter
@@ -87,6 +88,12 @@ public class DepositTransaction {
 
     @Column
     private Long timestamp;
+
+    @Column(name = "preparation_retry_count", nullable = false)
+    private Integer preparationRetryCount = 0;
+
+    @Column(name = "next_preparation_retry_at")
+    private Instant nextPreparationRetryAt;
 
     public boolean includeWalletActivationFee() {
         return DepositType.USDT.equals(type) && activationFeeSun != null && activationFeeSun > 0;

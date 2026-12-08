@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+    <changeSet id="add usdt preparation retry tracking columns" author="antigravity">
+        <addColumn tableName="nrg_deposit_transactions">
+            <column name="preparation_retry_count" type="int" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="next_preparation_retry_at" type="timestamp with time zone"/>
+        </addColumn>
+    </changeSet>
+    <changeSet id="add usdt preparation retry index" author="antigravity">
+        <createIndex tableName="nrg_deposit_transactions" indexName="idx_deposit_prep_retry">
+            <column name="status"/>
+            <column name="next_preparation_retry_at"/>
+        </createIndex>
+    </changeSet>
+</databaseChangeLog>

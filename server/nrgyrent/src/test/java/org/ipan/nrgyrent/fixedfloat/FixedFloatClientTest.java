@@ -316,4 +316,14 @@ class FixedFloatClientTest {
         assertEquals("ABC123", order.id());
         assertEquals(2, calls.get());
     }
+
+    @Test void configuresHttp2PingIntervalWithDefaultAndNullFallback() {
+        assertEquals(30_000, client.httpClient().pingIntervalMillis());
+
+        config.setPingInterval(Duration.ofSeconds(15));
+        assertEquals(15_000, new FixedFloatClient(config).httpClient().pingIntervalMillis());
+
+        config.setPingInterval(null);
+        assertEquals(30_000, new FixedFloatClient(config).httpClient().pingIntervalMillis());
+    }
 }

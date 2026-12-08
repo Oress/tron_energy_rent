@@ -16,6 +16,7 @@ public class FixedFloatConfig {
     static final Duration DEFAULT_WRITE_TIMEOUT = Duration.ofSeconds(30);
     static final Duration DEFAULT_READ_TIMEOUT = Duration.ofSeconds(60);
     static final Duration DEFAULT_CALL_TIMEOUT = Duration.ofSeconds(90);
+    static final Duration DEFAULT_PING_INTERVAL = Duration.ofSeconds(30);
 
     private String baseUrl = "https://ff.io/api/v2";
     private String apiKey;
@@ -25,4 +26,5 @@ public class FixedFloatConfig {
     private Duration writeTimeout = DEFAULT_WRITE_TIMEOUT;
     private Duration readTimeout = DEFAULT_READ_TIMEOUT;
     private Duration callTimeout = DEFAULT_CALL_TIMEOUT;
+    private Duration pingInterval = DEFAULT_PING_INTERVAL;
 }

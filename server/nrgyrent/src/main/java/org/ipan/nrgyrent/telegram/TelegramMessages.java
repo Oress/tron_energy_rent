@@ -397,6 +397,36 @@ public class TelegramMessages {
 
     @Retryable
     @SneakyThrows
+    public Message sendUsdtExchangePreparationFailedAdmin(Long groupId, DepositTransaction depositTransaction,
+                                                          int attempts, String errorSummary) {
+        String amountUsdt = depositTransaction.getOriginalAmount() == null
+                ? "—" : FormattingTools.formatUsdt(depositTransaction.getOriginalAmount());
+        String provider = depositTransaction.getExchangeProvider() == null
+                ? UsdtExchangeProvider.BYBIT.name() : depositTransaction.getExchangeProvider().name();
+        String walletFrom = depositTransaction.getWalletFrom() == null ? "—" : depositTransaction.getWalletFrom();
+        String walletTo = depositTransaction.getWalletTo() == null ? "—" : depositTransaction.getWalletTo();
+        String txId = depositTransaction.getTxId() == null ? "—" : depositTransaction.getTxId();
+        String exchangeOrderId = depositTransaction.getExchangeOrderId() == null
+                ? "—" : depositTransaction.getExchangeOrderId();
+        SendMessage message = SendMessage
+                .builder()
+                .chatId(groupId)
+                .text(commonLabels.usdtExchangePreparationFailedAdmin(Locale.of("ru"),
+                        String.valueOf(depositTransaction.getId()),
+                        amountUsdt,
+                        provider,
+                        walletFrom,
+                        walletTo,
+                        txId,
+                        exchangeOrderId,
+                        String.valueOf(attempts),
+                        errorSummary == null ? "Unknown error" : errorSummary))
+                .build();
+        return tgClient.execute(message);
+    }
+
+    @Retryable
+    @SneakyThrows
     public Message sendAutoDelegationAlertBalanceLowAdmin(Long groupId, Long currentBalance, AppUser user) {
         SendMessage message = SendMessage
                 .builder()

@@ -287,6 +287,13 @@ public class CommonLabels {
         return getLocalizedMessage("alerts.usdt_topup_disabled.admin", locale, depositId, usdt, walletFrom, walletTo, txId);
     }
 
+    public String usdtExchangePreparationFailedAdmin(Locale locale, String depositId, String usdt, String provider,
+                                                     String walletFrom, String walletTo, String txId,
+                                                     String exchangeOrderId, String attempts, String errorSummary) {
+        return getLocalizedMessage("alerts.usdt_exchange_preparation_failed.admin", locale, depositId, usdt, provider,
+                walletFrom, walletTo, txId, exchangeOrderId, attempts, errorSummary);
+    }
+
     public String alertNettsBalanceLow(Locale locale, String currentBalance) {
         return getLocalizedMessage("alerts.netts_balance_low", locale, currentBalance);
     }

@@ -41,5 +41,11 @@ class UsdtExchangeMessagesTest {
                 new Object[]{"10", "0.3", "28"}, Locale.forLanguageTag(language));
         assertTrue(receipt.contains("28"));
         assertFalse(receipt.contains("{2}"));
+        String prepFailed = source.getMessage("alerts.usdt_exchange_preparation_failed.admin",
+                new Object[]{"1099", "150.00", "FIXEDFLOAT", "TFrom", "TTo", "tx123", "—", "4", "IllegalStateException (SocketTimeoutException)"},
+                Locale.forLanguageTag(language));
+        assertTrue(prepFailed.contains("1099"));
+        assertTrue(prepFailed.contains("SocketTimeoutException"));
+        assertFalse(prepFailed.contains("{8}"));
     }
 }

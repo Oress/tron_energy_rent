@@ -99,4 +99,50 @@ class FixedFloatPersistenceTest {
         assertEquals(1, deposits.transitionStatus(d.getId(), DepositStatus.USDT_ENERGY_RENTED, DepositStatus.USDT_FF_TRANSFERRING));
         assertEquals(0, deposits.transitionStatus(d.getId(), DepositStatus.USDT_ENERGY_RENTED, DepositStatus.USDT_FF_TRANSFERRING));
     }
+
+    @Test void findsOnlyDuePreparationRetriesAndIgnoresTerminalFailures() {
+        var now = java.time.Instant.parse("2026-12-08T14:00:00Z");
+
+        DepositTransaction due = new DepositTransaction();
+        due.setWalletTo("user-wallet");
+        due.setWalletFrom("sender");
+        due.setTxId("due-retry-tx");
+        due.setAmount(0L);
+        due.setType(DepositType.USDT);
+        due.setExchangeProvider(UsdtExchangeProvider.FIXEDFLOAT);
+        due.setStatus(DepositStatus.USDT_EXCHANGE_PREPARATION_RETRY_PENDING);
+        due.setPreparationRetryCount(1);
+        due.setNextPreparationRetryAt(now.minusSeconds(1));
+        deposits.saveAndFlush(due);
+
+        DepositTransaction future = new DepositTransaction();
+        future.setWalletTo("user-wallet");
+        future.setWalletFrom("sender");
+        future.setTxId("future-retry-tx");
+        future.setAmount(0L);
+        future.setType(DepositType.USDT);
+        future.setExchangeProvider(UsdtExchangeProvider.FIXEDFLOAT);
+        future.setStatus(DepositStatus.USDT_EXCHANGE_PREPARATION_RETRY_PENDING);
+        future.setPreparationRetryCount(1);
+        future.setNextPreparationRetryAt(now.plusSeconds(60));
+        deposits.saveAndFlush(future);
+
+        DepositTransaction terminalFailed = new DepositTransaction();
+        terminalFailed.setWalletTo("user-wallet");
+        terminalFailed.setWalletFrom("sender");
+        terminalFailed.setTxId("terminal-failed-tx");
+        terminalFailed.setAmount(0L);
+        terminalFailed.setType(DepositType.USDT);
+        terminalFailed.setExchangeProvider(UsdtExchangeProvider.FIXEDFLOAT);
+        terminalFailed.setStatus(DepositStatus.USDT_EXCHANGE_PREPARATION_FAILED);
+        terminalFailed.setNextPreparationRetryAt(null);
+        deposits.saveAndFlush(terminalFailed);
+
+        em.clear();
+
+        var found = deposits.findByStatusAndNextPreparationRetryAtLessThanEqual(
+                DepositStatus.USDT_EXCHANGE_PREPARATION_RETRY_PENDING, now);
+        assertEquals(1, found.size());
+        assertEquals(due.getId(), found.get(0).getId());
+    }
 }

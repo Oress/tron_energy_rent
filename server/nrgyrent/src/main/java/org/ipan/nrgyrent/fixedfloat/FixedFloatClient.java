@@ -44,6 +44,7 @@ public class FixedFloatClient {
                 .writeTimeout(Objects.requireNonNullElse(config.getWriteTimeout(), FixedFloatConfig.DEFAULT_WRITE_TIMEOUT))
                 .readTimeout(Objects.requireNonNullElse(config.getReadTimeout(), FixedFloatConfig.DEFAULT_READ_TIMEOUT))
                 .callTimeout(Objects.requireNonNullElse(config.getCallTimeout(), FixedFloatConfig.DEFAULT_CALL_TIMEOUT))
+                .pingInterval(Objects.requireNonNullElse(config.getPingInterval(), FixedFloatConfig.DEFAULT_PING_INTERVAL))
                 .build();
     }
 
