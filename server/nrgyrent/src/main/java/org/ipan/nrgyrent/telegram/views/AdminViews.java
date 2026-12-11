@@ -1,9 +1,13 @@
 package org.ipan.nrgyrent.telegram.views;
 
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import org.ipan.nrgyrent.dashboard.auth.DashboardAuthService;
 import org.ipan.nrgyrent.domain.model.AmlProvider;
 import org.ipan.nrgyrent.domain.model.UsdtExchangeProvider;
 import org.ipan.nrgyrent.domain.model.CollectionWallet;
@@ -19,7 +23,9 @@ import org.ipan.nrgyrent.telegram.utils.FormattingTools;
 import org.ipan.nrgyrent.telegram.utils.WalletTools;
 import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Component;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
+import org.telegram.telegrambots.meta.api.objects.LinkPreviewOptions;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
@@ -182,6 +188,116 @@ public class AdminViews {
         tgClient.execute(message);
     }
 
+    private static final DateTimeFormatter DASHBOARD_TS_FMT =
+            DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneOffset.UTC);
+
+    @Retryable
+    @SneakyThrows
+    public void dashboardAccess(UserState userState, DashboardAuthService.AdminAccessStatus status, String dashboardUrl) {
+        String loginInfo = formatDashboardLogin(status.username(), status.telegramId());
+        String passwordStatus = status.passwordConfigured()
+                ? adminLabels.dashboardPasswordSet(
+                        status.passwordUpdatedAt() != null ? DASHBOARD_TS_FMT.format(status.passwordUpdatedAt()) : "-")
+                : adminLabels.dashboardPasswordNotSet();
+        String urlLine = (dashboardUrl != null && !dashboardUrl.isBlank()) ? "\nURL: " + dashboardUrl : "";
+        String actionText = status.passwordConfigured()
+                ? adminLabels.dashboardBtnReset()
+                : adminLabels.dashboardBtnCreate();
+
+        EditMessageText message = EditMessageText.builder()
+                .chatId(userState.getChatId())
+                .messageId(userState.getMenuMessageId())
+                .text(adminLabels.dashboardAccess(loginInfo, passwordStatus, urlLine))
+                .linkPreviewOptions(LinkPreviewOptions.builder().isDisabled(true).build())
+                .replyMarkup(InlineKeyboardMarkup.builder()
+                        .keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder()
+                                .text(actionText)
+                                .callbackData(InlineMenuCallbacks.ADMIN_DASHBOARD_RESET_PASSWORD)
+                                .build()))
+                        .keyboardRow(new InlineKeyboardRow(
+                                InlineKeyboardButton.builder()
+                                        .text(commonLabels.toMainMenu())
+                                        .callbackData(InlineMenuCallbacks.TO_MAIN_MENU)
+                                        .build(),
+                                InlineKeyboardButton.builder()
+                                        .text(commonLabels.goBack())
+                                        .callbackData(InlineMenuCallbacks.GO_BACK)
+                                        .build()))
+                        .build())
+                .build();
+        tgClient.execute(message);
+    }
+
+    @Retryable
+    @SneakyThrows
+    public void dashboardResetConfirm(UserState userState) {
+        EditMessageText message = EditMessageText.builder()
+                .chatId(userState.getChatId())
+                .messageId(userState.getMenuMessageId())
+                .text(adminLabels.dashboardResetConfirm())
+                .replyMarkup(InlineKeyboardMarkup.builder()
+                        .keyboardRow(new InlineKeyboardRow(
+                                InlineKeyboardButton.builder()
+                                        .text(adminLabels.dashboardBtnConfirm())
+                                        .callbackData(InlineMenuCallbacks.ADMIN_DASHBOARD_RESET_CONFIRM)
+                                        .build(),
+                                InlineKeyboardButton.builder()
+                                        .text(adminLabels.dashboardBtnCancel())
+                                        .callbackData(InlineMenuCallbacks.ADMIN_DASHBOARD_RESET_CANCEL)
+                                        .build()))
+                        .build())
+                .build();
+        tgClient.execute(message);
+    }
+
+    @Retryable
+    @SneakyThrows
+    public void sendDashboardOneTimePassword(
+            UserState userState,
+            DashboardAuthService.PasswordResetResult result,
+            String dashboardUrl
+    ) {
+        String primaryLogin = (result.username() != null && !result.username().isBlank())
+                ? result.username()
+                : String.valueOf(result.telegramId());
+        String urlLine = (dashboardUrl != null && !dashboardUrl.isBlank())
+                ? "\nURL: " + escapeHtml(dashboardUrl)
+                : "";
+
+        SendMessage message = SendMessage.builder()
+                .chatId(userState.getChatId())
+                .parseMode("HTML")
+                .linkPreviewOptions(LinkPreviewOptions.builder().isDisabled(true).build())
+                .text(adminLabels.dashboardOneTimePassword(
+                        escapeHtml(primaryLogin),
+                        escapeHtml(result.plaintextPassword()),
+                        urlLine))
+                .replyMarkup(InlineKeyboardMarkup.builder()
+                        .keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder()
+                                .text(adminLabels.dashboardBtnDeleteMsg())
+                                .callbackData(InlineMenuCallbacks.NTFN_OK)
+                                .build()))
+                        .build())
+                .build();
+        tgClient.execute(message);
+    }
+
+    private String formatDashboardLogin(String username, Long telegramId) {
+        if (username != null && !username.isBlank()) {
+            return adminLabels.dashboardLoginWithId(username, telegramId);
+        }
+        return String.valueOf(telegramId);
+    }
+
+    private String escapeHtml(String input) {
+        if (input == null) {
+            return "";
+        }
+        return input.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;");
+    }
+
     @SneakyThrows
     public void usdtExchangeProvider(UserState userState,
                                     UsdtExchangeProvider provider,
@@ -299,6 +415,9 @@ public class AdminViews {
     private InlineKeyboardMarkup getAdminMenuReplyMarkup() {
         return InlineKeyboardMarkup
                 .builder()
+                .keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder()
+                        .text(adminLabels.menuDashboard())
+                        .callbackData(InlineMenuCallbacks.MANAGE_DASHBOARD).build()))
                 .keyboardRow(new InlineKeyboardRow(InlineKeyboardButton.builder()
                         .text(adminLabels.menuUsdtExchange())
                         .callbackData(InlineMenuCallbacks.MANAGE_USDT_EXCHANGE).build()))

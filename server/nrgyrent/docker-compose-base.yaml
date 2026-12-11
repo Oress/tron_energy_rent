@@ -61,6 +61,8 @@ services:
       - APP_WALLET_ENCRYPTION_KEY_BASE64
 
       - TELEGRAM_BOT_TOKEN
+      - APP_DASHBOARD_URL
+      - APP_DASHBOARD_SESSION_TTL_DAYS
 
   utilsservice:
     build:

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+    <changeSet id="add admin dashboard password columns to nrg_users" author="antigravity">
+        <addColumn tableName="nrg_users">
+            <column name="dashboard_password_hash" type="varchar(255)"/>
+            <column name="dashboard_password_updated_at" type="timestamp with time zone"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="create nrg_dashboard_sessions table" author="antigravity">
+        <createTable tableName="nrg_dashboard_sessions">
+            <column name="token_hash" type="varchar(64)">
+                <constraints primaryKey="true" primaryKeyName="pk_nrg_dashboard_sessions" nullable="false"/>
+            </column>
+            <column name="user_id" type="bigint">
+                <constraints nullable="false"
+                             foreignKeyName="fk_dashboard_sessions_user"
+                             references="nrg_users(telegram_id)"
+                             deleteCascade="true"/>
+            </column>
+            <column name="created_at" type="timestamp with time zone" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="expires_at" type="timestamp with time zone">
+                <constraints nullable="false"/>
+            </column>
+            <column name="last_seen_at" type="timestamp with time zone" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="user_agent" type="varchar(512)"/>
+            <column name="ip_address" type="varchar(128)"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="add indexes to nrg_dashboard_sessions" author="antigravity">
+        <createIndex tableName="nrg_dashboard_sessions" indexName="idx_dashboard_sessions_user_id">
+            <column name="user_id"/>
+        </createIndex>
+        <createIndex tableName="nrg_dashboard_sessions" indexName="idx_dashboard_sessions_expires_at">
+            <column name="expires_at"/>
+        </createIndex>
+    </changeSet>
+</databaseChangeLog>

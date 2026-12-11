@@ -12,6 +12,10 @@ public class InlineMenuCallbacks {
     public static final String MANAGE_USDT_EXCHANGE = "manage_usdt_exchange";
     public static final String USDT_EXCHANGE_BYBIT = "usdt_exchange_bybit";
     public static final String USDT_EXCHANGE_FIXEDFLOAT = "usdt_exchange_fixedfloat";
+    public static final String MANAGE_DASHBOARD = "manage_dashboard";
+    public static final String ADMIN_DASHBOARD_RESET_PASSWORD = "admin_dashboard_reset_password";
+    public static final String ADMIN_DASHBOARD_RESET_CONFIRM = "admin_dashboard_reset_confirm";
+    public static final String ADMIN_DASHBOARD_RESET_CANCEL = "admin_dashboard_reset_cancel";
     public static final String MANAGE_USER_ACTION_ADJUST_WITHDRAW_LIMIT = "manage_user_action_adjust_withdraw_limit";
     private final static Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 

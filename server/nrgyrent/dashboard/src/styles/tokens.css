@@ -1,0 +1,107 @@
+/*
+ * NRGYRent Ops Design System — Semantic Design Tokens
+ * Derived from Stitch project: "MIGRATED COPY of NRGYRent Ops — Mobile Dashboard"
+ */
+:root {
+  color-scheme: dark;
+
+  /* Surface hierarchy (dark obsidian-navy canvas to elevated containers) */
+  --nrg-surface-lowest: #0a0e16;
+  --nrg-surface: #0f131c;
+  --nrg-surface-dim: #0f172a;
+  --nrg-surface-low: #181c24;
+  --nrg-surface-container: #1c2028;
+  --nrg-surface-high: #262a33;
+  --nrg-surface-highest: #31353e;
+  --nrg-surface-bright: #353942;
+
+  /* Brand & interactive primary */
+  --nrg-primary: #adc6ff;
+  --nrg-primary-brand: #3b82f6;
+  --nrg-primary-container: #4d8eff;
+  --nrg-primary-hover: #4496ff;
+  --nrg-on-primary: #002e6a;
+  --nrg-on-primary-container: #00285d;
+  --nrg-on-primary-fixed: #001a42;
+  --nrg-primary-soft: rgba(77, 142, 255, 0.16);
+  --nrg-primary-border: rgba(173, 198, 255, 0.32);
+
+  /* Tertiary — positive P&L, healthy liquidity, COMPLETED */
+  --nrg-tertiary: #4edea3;
+  --nrg-tertiary-container: #00a572;
+  --nrg-success: #10b981;
+  --nrg-on-tertiary: #003824;
+  --nrg-tertiary-soft: rgba(0, 165, 114, 0.18);
+  --nrg-tertiary-border: rgba(78, 222, 163, 0.32);
+
+  /* Secondary / Error — REFUNDED, low liquidity warning, withdrawals, negative P&L */
+  --nrg-secondary: #ffb3ad;
+  --nrg-secondary-container: #b20119;
+  --nrg-error: #ffb4ab;
+  --nrg-error-strong: #ef4444;
+  --nrg-error-container: #93000a;
+  --nrg-secondary-soft: rgba(178, 1, 25, 0.28);
+  --nrg-secondary-border: rgba(255, 179, 173, 0.38);
+
+  /* Warning — pending/in-progress states */
+  --nrg-warning: #fbbf24;
+  --nrg-warning-soft: rgba(251, 191, 36, 0.14);
+  --nrg-warning-border: rgba(251, 191, 36, 0.32);
+
+  /* Typography colors */
+  --nrg-on-surface: #dfe2ee;
+  --nrg-text-bright: #f8fafc;
+  --nrg-on-surface-variant: #c2c6d6;
+  --nrg-text-secondary: #94a3b8;
+  --nrg-outline: #8c909f;
+  --nrg-text-muted: #64748b;
+
+  /* Borders & dividers */
+  --nrg-outline-variant: #424754;
+  --nrg-border: rgba(66, 71, 84, 0.55);
+  --nrg-border-strong: rgba(66, 71, 84, 0.85);
+  --nrg-border-subtle: rgba(66, 71, 84, 0.32);
+
+  /* Font families */
+  --nrg-font-display: 'Manrope', 'Inter', system-ui, -apple-system, sans-serif;
+  --nrg-font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --nrg-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Spacing scale (4px / 8px baseline) */
+  --nrg-space-1: 4px;
+  --nrg-space-2: 8px;
+  --nrg-space-3: 12px;
+  --nrg-space-4: 16px;
+  --nrg-space-5: 20px;
+  --nrg-space-6: 24px;
+  --nrg-space-8: 32px;
+
+  /* Radii */
+  --nrg-radius-xs: 4px;
+  --nrg-radius-sm: 6px;
+  --nrg-radius-md: 8px;
+  --nrg-radius-lg: 12px;
+  --nrg-radius-xl: 16px;
+  --nrg-radius-pill: 9999px;
+
+  /* Elevation */
+  --nrg-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+  --nrg-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --nrg-shadow-xl: 0 20px 50px rgba(0, 0, 0, 0.65);
+
+  /* Motion */
+  --nrg-motion-fast: 150ms ease-out;
+  --nrg-motion-standard: 250ms ease-in-out;
+
+  /* Z-index layers */
+  --nrg-z-sticky: 30;
+  --nrg-z-header: 40;
+  --nrg-z-nav: 50;
+  --nrg-z-sheet: 70;
+  --nrg-z-toast: 90;
+
+  /* Layout metrics */
+  --nrg-max-width: 1280px;
+  --nrg-header-height: 54px;
+  --nrg-bottom-nav-height: 62px;
+}

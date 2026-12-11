@@ -140,6 +140,9 @@ app:
   telegram:
     bot:
       token: ${TELEGRAM_BOT_TOKEN}
+  dashboard:
+    url: ${APP_DASHBOARD_URL:}
+    session-ttl-days: ${APP_DASHBOARD_SESSION_TTL_DAYS:14}
 
 logging:
 #  structured:

@@ -1,0 +1,295 @@
+package org.ipan.nrgyrent.dashboard;
+
+import org.ipan.nrgyrent.dashboard.api.DashboardAnalyticsRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.time.Instant;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class DashboardAnalyticsRepositoryTest {
+    private Connection connection;
+    private DashboardAnalyticsRepository repository;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        connection = DriverManager.getConnection(
+                "jdbc:h2:mem:dashanalytics_" + System.nanoTime() + ";MODE=PostgreSQL;NON_KEYWORDS=VALUE",
+                "sa",
+                ""
+        );
+        var st = connection.createStatement();
+        st.execute("""
+                CREATE TABLE nrg_tariffs (id BIGINT PRIMARY KEY, label VARCHAR(255));
+                CREATE TABLE nrg_referral_programs (id BIGINT PRIMARY KEY, label VARCHAR(255));
+                CREATE TABLE nrg_balances (
+                    id BIGINT PRIMARY KEY,
+                    deposit_address VARCHAR(255),
+                    label VARCHAR(255),
+                    bal_ref_prog_id BIGINT,
+                    tariff_id BIGINT,
+                    type VARCHAR(32),
+                    sun_balance BIGINT,
+                    is_active BOOLEAN,
+                    created_at TIMESTAMP
+                );
+                CREATE TABLE nrg_balance_referral_programs (
+                    id BIGINT PRIMARY KEY,
+                    balance_id BIGINT,
+                    ref_prog_id BIGINT
+                );
+                CREATE TABLE nrg_users (
+                    telegram_id BIGINT PRIMARY KEY,
+                    telegram_username VARCHAR(255),
+                    telegram_first_name VARCHAR(255),
+                    balance_id BIGINT,
+                    group_balance_id BIGINT,
+                    aml_provider VARCHAR(32)
+                );
+                CREATE TABLE nrg_orders (
+                    id BIGINT PRIMARY KEY,
+                    user_id BIGINT,
+                    balance_id BIGINT,
+                    tariff_id BIGINT,
+                    autodelegate_session_id BIGINT,
+                    itrx_fee_sun_amount BIGINT,
+                    sun_amount BIGINT,
+                    ref_program_profit_remainder BIGINT,
+                    tx_amount INT,
+                    energy_amount INT,
+                    receive_address VARCHAR(255),
+                    correlation_id VARCHAR(255),
+                    activation_fee BIGINT,
+                    energy_provider VARCHAR(32),
+                    serial VARCHAR(255),
+                    order_status VARCHAR(32),
+                    tx_id VARCHAR(255),
+                    message_to_update INT,
+                    created_at TIMESTAMP
+                );
+                CREATE TABLE nrg_referral_commissions (
+                    id BIGINT PRIMARY KEY,
+                    order_id BIGINT,
+                    bal_ref_prog_id BIGINT,
+                    amount_sun BIGINT,
+                    status VARCHAR(32)
+                );
+                CREATE TABLE nrg_referral_commission_deposits (
+                    id BIGINT PRIMARY KEY,
+                    to_balance_id BIGINT,
+                    amount_sun BIGINT,
+                    created_at TIMESTAMP
+                );
+                CREATE TABLE nrg_manual_balance_changes (
+                    id BIGINT PRIMARY KEY,
+                    balance_id BIGINT,
+                    changed_by BIGINT,
+                    amount_from BIGINT,
+                    amount_to BIGINT,
+                    created_at TIMESTAMP
+                );
+                CREATE TABLE nrg_deposit_transactions (
+                    id BIGINT PRIMARY KEY,
+                    wallet_to VARCHAR(255),
+                    wallet_from VARCHAR(255),
+                    amount BIGINT,
+                    tx_id VARCHAR(255),
+                    type VARCHAR(32),
+                    original_amount BIGINT,
+                    status VARCHAR(64),
+                    exchange_provider VARCHAR(32),
+                    exchange_order_id VARCHAR(255),
+                    exchange_deposit_address VARCHAR(255),
+                    exchange_payout_address VARCHAR(255),
+                    exchange_send_amount BIGINT,
+                    exchange_usdt_tx VARCHAR(255),
+                    exchange_trx_tx VARCHAR(255),
+                    bybit_order_id VARCHAR(255),
+                    bybit_usdt_tx VARCHAR(255),
+                    usdt_to_trx_rate DECIMAL(20, 6),
+                    activation_fee_sun BIGINT,
+                    timestamp BIGINT
+                );
+                CREATE TABLE nrg_withdrawal_orders (
+                    id BIGINT PRIMARY KEY,
+                    user_id BIGINT,
+                    balance_id BIGINT,
+                    sun_amount BIGINT,
+                    fee_sun_amount BIGINT,
+                    receive_address VARCHAR(255),
+                    status VARCHAR(32),
+                    tx_id VARCHAR(255),
+                    created_at TIMESTAMP
+                );
+                CREATE TABLE nrg_autodelegation_sessions (
+                    id BIGINT PRIMARY KEY,
+                    user_id BIGINT,
+                    address VARCHAR(255),
+                    energy_provider VARCHAR(32),
+                    status VARCHAR(32),
+                    is_active BOOLEAN,
+                    created_at TIMESTAMP
+                );
+                CREATE TABLE nrg_aml_verifications (
+                    id BIGINT PRIMARY KEY,
+                    user_id BIGINT,
+                    balance_id BIGINT,
+                    tariff_id BIGINT,
+                    provider VARCHAR(32),
+                    wallet_address VARCHAR(255),
+                    paid_sun BIGINT,
+                    fee_sun BIGINT,
+                    status VARCHAR(32),
+                    payment_status VARCHAR(32),
+                    client_order_id VARCHAR(255),
+                    risk_score DOUBLE,
+                    risk_level VARCHAR(32),
+                    is_sanctioned BOOLEAN,
+                    created_at TIMESTAMP
+                );
+                CREATE TABLE nrg_auto_aml_sessions (
+                    id BIGINT PRIMARY KEY,
+                    user_id BIGINT,
+                    address VARCHAR(255),
+                    threshold_sun BIGINT,
+                    is_active BOOLEAN,
+                    created_at TIMESTAMP
+                );
+                CREATE TABLE nrg_collection_wallets (
+                    id BIGINT PRIMARY KEY,
+                    balance_on_chain BIGINT,
+                    balance_last_checked TIMESTAMP
+                );
+                CREATE TABLE nrg_bybit_balance (
+                    coin VARCHAR(32) PRIMARY KEY,
+                    balance DECIMAL(20, 6),
+                    updated_at TIMESTAMP
+                );
+                CREATE TABLE nrg_itrx_balance (
+                    id VARCHAR(32) PRIMARY KEY,
+                    balance BIGINT,
+                    updated_at TIMESTAMP
+                );
+                """);
+
+        st.execute("""
+                INSERT INTO nrg_tariffs VALUES (1, 'Стандартный');
+                INSERT INTO nrg_referral_programs VALUES (10, '30% (себес)');
+                INSERT INTO nrg_balances VALUES (100, 'TDEP1', NULL, NULL, 1, 'INDIVIDUAL', 50000000, TRUE, TIMESTAMP '2026-12-01 10:00:00');
+                INSERT INTO nrg_balances VALUES (101, 'TDEP2', 'INEX', 500, 1, 'GROUP', 20000000, TRUE, TIMESTAMP '2026-12-02 10:00:00');
+                INSERT INTO nrg_balance_referral_programs VALUES (500, 100, 10);
+                INSERT INTO nrg_users VALUES (1, 'referrer1', 'Alex', 100, NULL, 'ELLIPTIC');
+                INSERT INTO nrg_users VALUES (2, 'noref_user', 'Derit', 102, 101, 'BITOK');
+                INSERT INTO nrg_orders VALUES (552, 1, 100, 1, NULL, 1365000, 3500000, 100000, 1, 65000, 'TREC1', 'corr-1', 0, 'NETTS', '3bfa8a51serial', 'COMPLETED', 'txhash1', 9001, TIMESTAMP '2026-12-06 11:00:00');
+                INSERT INTO nrg_orders VALUES (553, 1, 101, 1, NULL, 1430000, 3500000, 0, 1, 65000, 'TREC2', 'corr-2', 0, 'ITRX', 'refserial', 'REFUNDED', 'txhash2', 9002, TIMESTAMP '2026-12-06 12:00:00');
+                INSERT INTO nrg_referral_commissions VALUES (1, 552, 500, 500000, 'PENDING');
+                INSERT INTO nrg_referral_commission_deposits VALUES (1, 100, 14165000, TIMESTAMP '2026-12-06 02:00:00');
+                INSERT INTO nrg_manual_balance_changes VALUES (1, 101, 1, 10000000, 16199000, TIMESTAMP '2026-12-05 10:00:00');
+                INSERT INTO nrg_deposit_transactions VALUES (1103, 'TDEP1', 'TFROM1', 186474000, 'deptx1', 'USDT', 50000000, 'USDT_ORDER_COMPLETED', 'BYBIT', 'BYB-1', 'TEXDEP', 'TEXPAY', 50000000, 'usdttx1', 'trxtx1', NULL, NULL, 0.268100, 0, 1796550000000);
+                INSERT INTO nrg_deposit_transactions VALUES (1102, 'TDEP1', 'TFROM1', 90000000, 'deptx0', 'USDT', 25000000, 'USDT_ORDER_COMPLETED', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'LEGACY-BYB-1', 'legacyusdttx', 0.270000, 0, 1796540000000);
+                INSERT INTO nrg_withdrawal_orders VALUES (356, 1, 100, 10000000, 1000000, 'TWREC1', 'COMPLETED', 'wtx1', TIMESTAMP '2026-12-06 10:00:00');
+                INSERT INTO nrg_autodelegation_sessions VALUES (312, 1, 'TAUTO1', 'ITRX', 'ACTIVE', TRUE, TIMESTAMP '2026-12-01 08:00:00');
+                INSERT INTO nrg_aml_verifications VALUES (481, 1, 100, 1, 'ELLIPTIC', 'TAML1', 5800000, 3814000, 'COMPLETED', 'COMPLETED', 'AML-1', 0.12, 'LOW', FALSE, TIMESTAMP '2026-12-06 13:00:00');
+                INSERT INTO nrg_auto_aml_sessions VALUES (14, 1, 'TAMLWATCH1', 1000000000, TRUE, TIMESTAMP '2026-11-22 10:00:00');
+                INSERT INTO nrg_collection_wallets VALUES (1, 2605371000, TIMESTAMP '2026-12-06 13:00:00');
+                INSERT INTO nrg_bybit_balance VALUES ('TRX', 778.660000, TIMESTAMP '2026-12-06 13:00:00');
+                INSERT INTO nrg_itrx_balance VALUES ('ITRX', 1304145000, TIMESTAMP '2026-12-06 13:00:00');
+                INSERT INTO nrg_itrx_balance VALUES ('CATFEE', 9658000, TIMESTAMP '2026-12-06 13:00:00');
+                """);
+
+        var ds = new SingleConnectionDataSource(connection, true);
+        repository = new DashboardAnalyticsRepository(new NamedParameterJdbcTemplate(ds), 800_000_000L);
+    }
+
+    @Test
+    void queriesOrdersInspectorAndAutoDelegationCorrectly() {
+        var ordersResp = repository.getOrders(null, null, null, null, null, null, null, null, 0, 25);
+        assertEquals(2, ordersResp.counts().all());
+        assertEquals(1, ordersResp.counts().refunded());
+        assertEquals(1, ordersResp.counts().activeAutoDelegation());
+        assertEquals(2, ordersResp.page().items().size());
+
+        var completed = ordersResp.page().items().stream().filter(o -> o.id() == 552L).findFirst().orElseThrow();
+        assertEquals(3_500_000L - 500_000L - 1_365_000L, completed.profitSun());
+
+        var inspected = repository.inspectOrder("3bfa8a51serial");
+        assertEquals(1, inspected.size());
+        assertEquals(552L, inspected.getFirst().id());
+
+        var sessions = repository.getActiveAutoDelegationSessions();
+        assertEquals(1, sessions.size());
+        assertEquals("TAUTO1", sessions.getFirst().address());
+    }
+
+    @Test
+    void queriesCashflowUsersReferralsAndAmlCorrectly() {
+        var counts = repository.getCashflowCounts(null, null, null, null, null);
+        assertEquals(2, counts.deposits());
+        assertEquals(1, counts.withdrawals());
+        assertEquals(1, counts.manualAdjustments());
+
+        var deposits = repository.getDeposits(null, null, null, null, null, "BYBIT", null, 0, 25);
+        assertEquals(2, deposits.totalElements());
+        assertEquals("BYB-1", deposits.items().getFirst().exchangeOrderId());
+        assertEquals("LEGACY-BYB-1", deposits.items().get(1).exchangeOrderId());
+        assertEquals("BYBIT", deposits.items().get(1).exchangeProvider());
+
+        var withdrawals = repository.getWithdrawals(null, null, null, null, null, null, 0, 25);
+        assertEquals(1, withdrawals.totalElements());
+
+        var manual = repository.getManualAdjustments(null, null, null, null, 0, 25);
+        assertEquals(6_199_000L, manual.items().getFirst().deltaSun());
+
+        var profit = repository.getUserProfitability(null, null, null, null, null, null, 0, 25);
+        assertEquals(2, profit.totalElements());
+
+        var tree = repository.getReferralTree(null, null, null);
+        assertEquals(1, tree.size());
+        assertEquals(1, tree.getFirst().referrals().size());
+        assertEquals("INEX", tree.getFirst().referrals().getFirst().label());
+
+        var payouts = repository.getReferralPayouts(null, null, null, 0, 25);
+        assertEquals(1, payouts.totalElements());
+
+        var noRef = repository.getUsersWithoutReferral();
+        assertEquals(1, noRef.size());
+        assertEquals("noref_user", noRef.getFirst().username());
+
+        var aml = repository.getAmlChecks(null, null, null, null, "ELLIPTIC", null, null, 0, 25);
+        assertEquals(1, aml.totalChecks());
+        assertEquals(5_800_000L - 3_814_000L, aml.periodProfitSun());
+        assertEquals(1, aml.activeAutoAmlCount());
+
+        var autoAml = repository.getActiveAutoAmlSessions();
+        assertEquals(1, autoAml.size());
+        assertEquals(0, autoAml.getFirst().thresholdUsdt().compareTo(new java.math.BigDecimal("1000")));
+
+        var options = repository.getFilterOptions("inex", 50);
+        assertEquals(1, options.size());
+        assertEquals("GROUP", options.getFirst().balanceType());
+    }
+
+    @Test
+    void filtersByLoginOrGroupAndDateRange() {
+        var filtered = repository.getOrders(
+                Instant.parse("2026-12-06T10:30:00Z"),
+                Instant.parse("2026-12-06T11:30:00Z"),
+                List.of("@referrer1"),
+                "Alex",
+                "NETTS",
+                "INDIVIDUAL",
+                "COMPLETED",
+                null,
+                0,
+                25
+        );
+        assertEquals(1, filtered.page().totalElements());
+        assertEquals(552L, filtered.page().items().getFirst().id());
+    }
+}

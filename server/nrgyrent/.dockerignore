@@ -1,0 +1,7 @@
+dashboard/node_modules
+dashboard/.node
+dashboard/dist
+dashboard/.angular
+logs
+cache
+.git

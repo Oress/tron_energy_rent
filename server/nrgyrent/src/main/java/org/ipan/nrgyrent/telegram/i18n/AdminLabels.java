@@ -143,4 +143,52 @@ public class AdminLabels {
     public String currentAmlProvider(String currentProvider, String ellipticUsdt, String ellipticTrx, String bitokUsdt, String bitokTrx) {
         return getLocalizedMessage("admin.current_aml_provider", currentProvider, ellipticUsdt, ellipticTrx, bitokUsdt, bitokTrx);
     }
+
+    public String menuDashboard() {
+        return getLocalizedMessage("admin.menu_dashboard");
+    }
+
+    public String dashboardAccess(String loginInfo, String passwordStatus, String urlLine) {
+        return getLocalizedMessage("admin.dashboard.access", loginInfo, passwordStatus, urlLine);
+    }
+
+    public String dashboardPasswordSet(String updatedAt) {
+        return getLocalizedMessage("admin.dashboard.password_set", updatedAt);
+    }
+
+    public String dashboardPasswordNotSet() {
+        return getLocalizedMessage("admin.dashboard.password_not_set");
+    }
+
+    public String dashboardBtnReset() {
+        return getLocalizedMessage("admin.dashboard.btn_reset");
+    }
+
+    public String dashboardBtnCreate() {
+        return getLocalizedMessage("admin.dashboard.btn_create");
+    }
+
+    public String dashboardResetConfirm() {
+        return getLocalizedMessage("admin.dashboard.reset_confirm");
+    }
+
+    public String dashboardBtnConfirm() {
+        return getLocalizedMessage("admin.dashboard.btn_confirm");
+    }
+
+    public String dashboardBtnCancel() {
+        return getLocalizedMessage("admin.dashboard.btn_cancel");
+    }
+
+    public String dashboardOneTimePassword(String loginInfo, String password, String urlLine) {
+        return getLocalizedMessage("admin.dashboard.one_time_password", loginInfo, password, urlLine);
+    }
+
+    public String dashboardBtnDeleteMsg() {
+        return getLocalizedMessage("admin.dashboard.btn_delete_msg");
+    }
+
+    public String dashboardLoginWithId(String username, Long telegramId) {
+        return getLocalizedMessage("admin.dashboard.login_with_id", username, String.valueOf(telegramId));
+    }
 }

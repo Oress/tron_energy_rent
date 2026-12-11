@@ -1,0 +1,67 @@
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { App } from './app';
+import { TrxPipe } from './core/pipes/trx.pipe';
+import { ShortHashPipe } from './core/pipes/short-hash.pipe';
+import { computePresetRange, FilterStateService } from './core/services/filter-state.service';
+import { NrgSegmentedTabsComponent } from './ui';
+
+describe('NRGYRent Ops Dashboard', () => {
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [App],
+      providers: [provideRouter([])],
+    }).compileComponents();
+  });
+
+  it('creates the root app component', () => {
+    const fixture = TestBed.createComponent(App);
+    expect(fixture.componentInstance).toBeTruthy();
+  });
+
+  it('formats SUN to TRX with optional sign', () => {
+    const pipe = new TrxPipe();
+    expect(pipe.transform(85_014_754_000, true)).toBe('+85,014.754');
+    expect(pipe.transform(-10_000_000, true)).toBe('-10.000');
+    expect(pipe.transform(1_365_000, false)).toBe('1.365');
+    expect(pipe.transform(null)).toBe('0.000');
+  });
+
+  it('truncates TRON addresses and tx hashes cleanly', () => {
+    const pipe = new ShortHashPipe();
+    expect(pipe.transform('TQXb8f92kL1p9aQPxM', 4, 4)).toBe('TQXb...QPxM');
+    expect(pipe.transform('short', 4, 4)).toBe('short');
+    expect(pipe.transform(null)).toBe('—');
+  });
+
+  it('computes local period ranges and updates global filter summary', () => {
+    const allRange = computePresetRange('all');
+    expect(allRange.fromLocal).toBe('');
+    expect(allRange.toLocal).toBe('');
+
+    const service = TestBed.inject(FilterStateService);
+    expect(service.criteria().preset).toBe('30d');
+    service.setProvider('NETTS');
+    expect(service.summaryPillLabel()).toContain('NETTS');
+    service.reset();
+    expect(service.criteria().provider).toBe('');
+  });
+
+  it('emits tab selection from NrgSegmentedTabsComponent', () => {
+    const fixture = TestBed.createComponent(NrgSegmentedTabsComponent);
+    fixture.componentRef.setInput('tabs', [
+      { id: 'all', label: 'Все', count: 10 },
+      { id: 'refunded', label: 'Возмещенные', count: 2 },
+    ]);
+    fixture.componentRef.setInput('activeId', 'all');
+    fixture.detectChanges();
+
+    const emitted: string[] = [];
+    fixture.componentInstance.activeChange.subscribe((id) => emitted.push(id));
+
+    const buttons = fixture.nativeElement.querySelectorAll('button');
+    expect(buttons.length).toBe(2);
+    buttons[1].click();
+    expect(emitted).toEqual(['refunded']);
+  });
+});

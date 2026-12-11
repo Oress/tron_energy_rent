@@ -69,6 +69,12 @@ public class AppUser {
     @Column(name = "disabled_reason")
     private String disabledReason;
 
+    @Column(name = "dashboard_password_hash")
+    private String dashboardPasswordHash;
+
+    @Column(name = "dashboard_password_updated_at")
+    private Instant dashboardPasswordUpdatedAt;
+
     @CreationTimestamp
     @Column(name = "created_at")
     private Instant createdAt;

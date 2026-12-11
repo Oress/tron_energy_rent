@@ -1,0 +1,168 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  background-color: var(--nrg-surface);
+  color: var(--nrg-on-surface);
+  font-family: var(--nrg-font-body);
+  font-size: 14px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  background: var(--nrg-primary-container);
+  color: var(--nrg-on-primary-fixed);
+}
+
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  font-size: 20px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-smoothing: antialiased;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  user-select: none;
+}
+
+.material-symbols-outlined.filled {
+  font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+.nrg-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.nrg-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Subtle dark scrollbar for desktop tables */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--nrg-surface-lowest);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--nrg-surface-highest);
+  border-radius: var(--nrg-radius-pill);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--nrg-outline-variant);
+}
+
+/* Shared dark form inputs */
+.nrg-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: var(--nrg-radius-md);
+  border: 1px solid var(--nrg-border);
+  background: var(--nrg-surface-lowest);
+  color: var(--nrg-on-surface);
+  font-size: 13px;
+  outline: none;
+  transition: border-color var(--nrg-motion-fast), background-color var(--nrg-motion-fast);
+}
+
+.nrg-input::placeholder {
+  color: var(--nrg-outline);
+}
+
+.nrg-input:focus {
+  border-color: var(--nrg-primary-container);
+}
+
+.nrg-input-mono {
+  font-family: var(--nrg-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Semantic color utilities */
+.nrg-text-profit {
+  color: var(--nrg-tertiary);
+}
+.nrg-text-loss {
+  color: var(--nrg-secondary);
+}
+.nrg-text-primary {
+  color: var(--nrg-primary);
+}
+.nrg-text-muted {
+  color: var(--nrg-outline);
+}
+.nrg-text-secondary {
+  color: var(--nrg-on-surface-variant);
+}
+
+.nrg-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Responsive visibility helpers */
+@media (max-width: 767.98px) {
+  .nrg-desktop-only {
+    display: none !important;
+  }
+}
+
+@media (min-width: 768px) {
+  .nrg-mobile-only {
+    display: none !important;
+  }
+}
+
+@keyframes nrg-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes nrg-ping {
+  75%,
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}

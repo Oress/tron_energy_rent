@@ -1,6 +1,7 @@
 package org.ipan.nrgyrent.domain.model.repository;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import org.ipan.nrgyrent.domain.model.AppUser;
@@ -15,6 +16,8 @@ import org.springframework.stereotype.Repository;
 public interface AppUserRepo extends JpaRepository<AppUser, Long> {
     Set<AppUser> findAllByGroupBalanceId(Long balanceId);
     AppUser findByBalanceId(Long balanceId);
+
+    Optional<AppUser> findByTelegramUsernameIgnoreCase(String telegramUsername);
 
     @Query(value = """
             SELECT u FROM AppUser u
