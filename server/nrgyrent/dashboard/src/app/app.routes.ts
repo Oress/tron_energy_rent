@@ -5,12 +5,14 @@ import { NrgAppShellComponent } from './ui';
 export const routes: Routes = [
   {
     path: 'login',
+    title: 'Вход',
     canActivate: [guestGuard],
     loadComponent: () =>
       import('./features/login/login.page').then((m) => m.LoginPageComponent),
   },
   {
     path: '',
+    title: 'NRGYRent Ops',
     component: NrgAppShellComponent,
     canActivate: [authGuard],
     children: [

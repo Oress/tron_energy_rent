@@ -1,16 +1,18 @@
 import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
 import { App } from './app';
 import { TrxPipe } from './core/pipes/trx.pipe';
 import { ShortHashPipe } from './core/pipes/short-hash.pipe';
 import { computePresetRange, FilterStateService } from './core/services/filter-state.service';
+import { LoginPageComponent } from './features/login/login.page';
 import { NrgSegmentedTabsComponent } from './ui';
 
 describe('NRGYRent Ops Dashboard', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideRouter([])],
+      providers: [provideRouter([]), provideHttpClient()],
     }).compileComponents();
   });
 
@@ -63,5 +65,18 @@ describe('NRGYRent Ops Dashboard', () => {
     expect(buttons.length).toBe(2);
     buttons[1].click();
     expect(emitted).toEqual(['refunded']);
+  });
+
+  it('renders a minimal login form without app branding or service hints', () => {
+    const fixture = TestBed.createComponent(LoginPageComponent);
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement.textContent as string).toLowerCase();
+    expect(text).toContain('логин');
+    expect(text).toContain('пароль');
+    expect(text).not.toContain('nrgyrent');
+    expect(text).not.toContain('tron');
+    expect(text).not.toContain('telegram');
+    expect(text).not.toContain('администратор');
   });
 });

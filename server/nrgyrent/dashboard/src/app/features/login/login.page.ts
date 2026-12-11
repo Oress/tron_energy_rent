@@ -13,31 +13,16 @@ import { NrgButtonComponent, NrgCardComponent } from '../../ui';
   template: `
     <div class="login-page">
       <div class="login-box">
-        <div class="login-brand">
-          <span class="login-brand__icon">
-            <span class="material-symbols-outlined filled">electric_bolt</span>
-          </span>
-          <div>
-            <h1 class="nrg-headline-sm login-brand__title">NRGYRent Ops</h1>
-            <p class="nrg-label-md nrg-text-muted login-brand__sub">
-              Панель администратора • TRON Mainnet
-            </p>
-          </div>
-        </div>
-
         <nrg-card surface="low" padding="lg">
           <form class="login-form" (ngSubmit)="submit()">
             <div class="login-field">
-              <label class="nrg-label-md nrg-text-secondary" for="login-id">
-                Telegram логин или ID
-              </label>
+              <label class="nrg-label-md nrg-text-secondary" for="login-id">Логин</label>
               <input
                 id="login-id"
                 name="identifier"
                 type="text"
                 autocomplete="username"
                 class="nrg-input nrg-input-mono"
-                placeholder="@username или 123456789"
                 [ngModel]="identifier()"
                 (ngModelChange)="identifier.set($event)"
                 required
@@ -53,7 +38,6 @@ import { NrgButtonComponent, NrgCardComponent } from '../../ui';
                   [type]="showPassword() ? 'text' : 'password'"
                   autocomplete="current-password"
                   class="nrg-input nrg-input-mono login-pass-input"
-                  placeholder="Одноразовый пароль из бота"
                   [ngModel]="password()"
                   (ngModelChange)="password.set($event)"
                   required
@@ -86,18 +70,10 @@ import { NrgButtonComponent, NrgCardComponent } from '../../ui';
               [loading]="submitting()"
               [disabled]="!identifier().trim() || !password()"
             >
-              Войти в дашборд
+              Войти
             </nrg-button>
           </form>
         </nrg-card>
-
-        <div class="login-hint nrg-label-sm">
-          <span class="material-symbols-outlined">vpn_key</span>
-          <span>
-            Доступ только для администраторов. Создать или сбросить пароль можно в Telegram-боте:
-            <strong>Админка → 📊 Веб-дашборд</strong>.
-          </span>
-        </div>
       </div>
     </div>
   `,
@@ -115,41 +91,9 @@ import { NrgButtonComponent, NrgCardComponent } from '../../ui';
 
     .login-box {
       width: 100%;
-      max-width: 400px;
+      max-width: 380px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
-    }
-
-    .login-brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 0 4px;
-    }
-
-    .login-brand__icon {
-      width: 44px;
-      height: 44px;
-      border-radius: var(--nrg-radius-lg);
-      background: var(--nrg-surface-container);
-      border: 1px solid var(--nrg-primary-border);
-      color: var(--nrg-primary);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .login-brand__icon .material-symbols-outlined {
-      font-size: 24px;
-    }
-
-    .login-brand__title {
-      margin: 0;
-    }
-
-    .login-brand__sub {
-      margin: 2px 0 0;
     }
 
     .login-form {
@@ -208,24 +152,6 @@ import { NrgButtonComponent, NrgCardComponent } from '../../ui';
       font-size: 18px;
       flex-shrink: 0;
     }
-
-    .login-hint {
-      display: flex;
-      align-items: flex-start;
-      gap: 8px;
-      padding: 12px;
-      border-radius: var(--nrg-radius-lg);
-      background: var(--nrg-surface-low);
-      border: 1px solid var(--nrg-border-subtle);
-      color: var(--nrg-on-surface-variant);
-    }
-
-    .login-hint .material-symbols-outlined {
-      font-size: 16px;
-      color: var(--nrg-primary);
-      margin-top: 1px;
-      flex-shrink: 0;
-    }
   `,
 })
 export class LoginPageComponent {
@@ -255,7 +181,7 @@ export class LoginPageComponent {
         if (err instanceof HttpErrorResponse && err.status === 429) {
           this.errorMessage.set('Слишком много попыток входа. Повторите через несколько минут.');
         } else if (err instanceof HttpErrorResponse && err.status === 401) {
-          this.errorMessage.set('Неверный логин или пароль администратора.');
+          this.errorMessage.set('Неверный логин или пароль.');
         } else {
           this.errorMessage.set('Ошибка соединения с сервером. Попробуйте ещё раз.');
         }
