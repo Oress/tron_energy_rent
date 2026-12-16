@@ -27,6 +27,8 @@ public class InlineMenuCallbacks {
     public static final String WALLETS = "wallets";
     public static final String ADD_WALLETS = "add_wallet";
     public static final String DELETE_WALLETS = "delete_wallet";
+    public static final String SORT_WALLETS = "sort_wallets";
+    public static final String SORT_WALLET_NOOP = "sort_wallet_noop";
     public static final String TRANSACTION_65k = "transaction_65k";
     public static final String TRANSACTION_131k = "transaction_131k";
     public static final String CUSTOM_TRANSACTION_AMOUNT = "custom_transaction_amount";
@@ -235,6 +237,36 @@ public class InlineMenuCallbacks {
         return null;
     }
 
+
+    private static final String SORT_WALLET_UP = "/sort_wallet_up/";
+    private static final String SORT_WALLET_DOWN = "/sort_wallet_down/";
+
+    public static String getSortWalletUpCallback(Long userWalletId) {
+        return SORT_WALLET_UP + userWalletId;
+    }
+
+    public static Long getWalletIdForSortUp(String data) {
+        return extractLongId(data, SORT_WALLET_UP);
+    }
+
+    public static String getSortWalletDownCallback(Long userWalletId) {
+        return SORT_WALLET_DOWN + userWalletId;
+    }
+
+    public static Long getWalletIdForSortDown(String data) {
+        return extractLongId(data, SORT_WALLET_DOWN);
+    }
+
+    private static Long extractLongId(String data, String prefix) {
+        if (data != null && data.startsWith(prefix)) {
+            try {
+                return Long.parseLong(data.substring(prefix.length()));
+            } catch (NumberFormatException e) {
+                logger.warn("Invalid wallet id in callback data: {}", data);
+            }
+        }
+        return null;
+    }
 
     private static final String QUICK_TRANSACTION = "/quick_tx/";
     public static String getQuickTxCallback(Long userWalletId) {

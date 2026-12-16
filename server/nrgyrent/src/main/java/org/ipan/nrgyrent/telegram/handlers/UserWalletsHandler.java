@@ -41,7 +41,8 @@ public class UserWalletsHandler {
         @MatchState(state = States.ADD_WALLETS_SUCCESS, callbackData = InlineMenuCallbacks.GO_BACK),
         @MatchState(state = States.DELETE_WALLETS_SUCCESS, callbackData = InlineMenuCallbacks.GO_BACK),
         @MatchState(state = States.USER_WALLET_PREVIEW, callbackData = InlineMenuCallbacks.GO_BACK),
-        @MatchState(state = States.NEW_WALLET_PROMPT_ADDRESS, callbackData = InlineMenuCallbacks.GO_BACK)
+        @MatchState(state = States.NEW_WALLET_PROMPT_ADDRESS, callbackData = InlineMenuCallbacks.GO_BACK),
+        @MatchState(state = States.SORT_WALLETS, callbackData = InlineMenuCallbacks.GO_BACK)
     })
     public void viewUserWallets(UserState userState, Update update) {
         List<UserWallet> wallets = userWalletService.getWallets(userState.getTelegramId());
@@ -89,6 +90,40 @@ public class UserWalletsHandler {
             Optional<UserWallet> byId = userWalletRepo.findById(Long.parseLong(walletId));
             walletsViews.showWalletDetails(byId.get(), userState);
             telegramState.updateUserState(userState.getTelegramId(), userState.withState(States.USER_WALLET_PREVIEW));
+        }
+    }
+
+    @MatchState(state = States.WALLETS, callbackData = InlineMenuCallbacks.SORT_WALLETS)
+    public void handleOpenSortWallets(UserState userState, Update update) {
+        List<UserWallet> wallets = userWalletService.getWallets(userState.getTelegramId());
+        walletsViews.updMenuToSortWalletsMenu(wallets, userState);
+        telegramState.updateUserState(userState.getTelegramId(), userState.withState(States.SORT_WALLETS));
+    }
+
+    @MatchState(state = States.SORT_WALLETS, updateTypes = UpdateType.CALLBACK_QUERY)
+    public void handleSortWalletAction(UserState userState, Update update) {
+        CallbackQuery callbackQuery = update.getCallbackQuery();
+        if (callbackQuery == null || callbackQuery.getData() == null) {
+            return;
+        }
+
+        String data = callbackQuery.getData();
+        Long upWalletId = InlineMenuCallbacks.getWalletIdForSortUp(data);
+        if (upWalletId != null) {
+            List<UserWallet> updated = userWalletService.moveWalletUp(userState.getTelegramId(), upWalletId);
+            walletsViews.updMenuToSortWalletsMenu(updated, userState);
+            return;
+        }
+
+        Long downWalletId = InlineMenuCallbacks.getWalletIdForSortDown(data);
+        if (downWalletId != null) {
+            List<UserWallet> updated = userWalletService.moveWalletDown(userState.getTelegramId(), downWalletId);
+            walletsViews.updMenuToSortWalletsMenu(updated, userState);
+            return;
+        }
+
+        if (InlineMenuCallbacks.SORT_WALLET_NOOP.equals(data)) {
+            walletsViews.answerCallbackQuery(callbackQuery.getId());
         }
     }
 

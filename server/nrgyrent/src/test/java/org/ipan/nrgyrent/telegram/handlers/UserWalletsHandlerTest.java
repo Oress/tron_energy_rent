@@ -12,6 +12,7 @@ import org.ipan.nrgyrent.domain.model.UserWallet;
 import org.ipan.nrgyrent.domain.model.repository.UserWalletRepo;
 import org.ipan.nrgyrent.domain.service.UserWalletService;
 import org.ipan.nrgyrent.domain.service.commands.userwallet.AddOrUpdateUserWalletCommand;
+import org.ipan.nrgyrent.telegram.InlineMenuCallbacks;
 import org.ipan.nrgyrent.telegram.States;
 import org.ipan.nrgyrent.telegram.i18n.CommonLabels;
 import org.ipan.nrgyrent.telegram.i18n.TgUserLocaleProvider;
@@ -35,8 +36,11 @@ import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.ApiResponse;
+import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 
@@ -198,6 +202,114 @@ class UserWalletsHandlerTest {
         when(tgClient.execute(any(EditMessageText.class))).thenThrow(otherError);
         assertThrows(TelegramApiRequestException.class,
                 () -> realViews.updMenuToWalletAlreadyExists(user(), "my_wallet*1"));
+    }
+
+    @Test
+    void openSortMenuAndMoveWalletsUpDownAndBack() {
+        setUserState(States.WALLETS);
+        UserWallet w1 = wallet(1L, "First");
+        UserWallet w2 = wallet(2L, "Second");
+        when(userWalletService.getWallets(USER_ID)).thenReturn(List.of(w1, w2));
+
+        handler.handleOpenSortWallets(user(), callback("cb1", InlineMenuCallbacks.SORT_WALLETS));
+
+        assertEquals(States.SORT_WALLETS, user().getState());
+        verify(walletsViews).updMenuToSortWalletsMenu(eq(List.of(w1, w2)), any());
+
+        when(userWalletService.moveWalletUp(USER_ID, 2L)).thenReturn(List.of(w2, w1));
+        handler.handleSortWalletAction(user(), callback("cb2", InlineMenuCallbacks.getSortWalletUpCallback(2L)));
+        verify(userWalletService).moveWalletUp(USER_ID, 2L);
+        verify(walletsViews).updMenuToSortWalletsMenu(eq(List.of(w2, w1)), any());
+
+        when(userWalletService.moveWalletDown(USER_ID, 2L)).thenReturn(List.of(w1, w2));
+        handler.handleSortWalletAction(user(), callback("cb3", InlineMenuCallbacks.getSortWalletDownCallback(2L)));
+        verify(userWalletService).moveWalletDown(USER_ID, 2L);
+
+        handler.handleSortWalletAction(user(), callback("cb4", InlineMenuCallbacks.SORT_WALLET_NOOP));
+        verify(walletsViews).answerCallbackQuery("cb4");
+
+        handler.viewUserWallets(user(), callback("cb5", InlineMenuCallbacks.GO_BACK));
+        assertEquals(States.WALLETS, user().getState());
+        verify(walletsViews).updMenuToWalletsMenu(eq(List.of(w1, w2)), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "ru", "uk"})
+    void walletsMenuPlacesSortButtonBeforeMainMenuAndRendersSortArrows(String language) throws Exception {
+        setUserState(States.WALLETS);
+        var source = new ResourceBundleMessageSource();
+        source.setBasename("messages");
+        source.setDefaultEncoding("UTF-8");
+        var localeProvider = mock(TgUserLocaleProvider.class);
+        when(localeProvider.getUserLocale()).thenReturn(Locale.forLanguageTag(language));
+
+        var walletLabels = new WalletLabels(source, localeProvider);
+        var commonLabels = new CommonLabels(source, localeProvider);
+        var commonViews = new CommonViews(commonLabels);
+        var tgClient = mock(TelegramClient.class);
+        var realViews = new WalletsViews(tgClient, commonViews, walletLabels, commonLabels);
+
+        UserWallet w1 = wallet(1L, "One");
+        UserWallet w2 = wallet(2L, "Two");
+        UserWallet w3 = wallet(3L, "Three");
+
+        // With 1 wallet, sort button is omitted
+        realViews.updMenuToWalletsMenu(List.of(w1), user());
+        ArgumentCaptor<EditMessageText> singleCaptor = ArgumentCaptor.forClass(EditMessageText.class);
+        verify(tgClient).execute(singleCaptor.capture());
+        List<InlineKeyboardRow> singleRows = singleCaptor.getValue().getReplyMarkup().getKeyboard();
+        assertEquals(3, singleRows.size());
+        assertEquals(InlineMenuCallbacks.TO_MAIN_MENU, singleRows.getLast().getFirst().getCallbackData());
+
+        // With 2+ wallets, sort button appears immediately before Main menu
+        reset(tgClient);
+        realViews.updMenuToWalletsMenu(List.of(w1, w2, w3), user());
+        ArgumentCaptor<EditMessageText> multiCaptor = ArgumentCaptor.forClass(EditMessageText.class);
+        verify(tgClient).execute(multiCaptor.capture());
+        List<InlineKeyboardRow> menuRows = multiCaptor.getValue().getReplyMarkup().getKeyboard();
+        assertEquals(6, menuRows.size());
+        assertEquals(InlineMenuCallbacks.SORT_WALLETS, menuRows.get(menuRows.size() - 2).getFirst().getCallbackData());
+        assertEquals(walletLabels.sortWallets(), menuRows.get(menuRows.size() - 2).getFirst().getText());
+        assertEquals(InlineMenuCallbacks.TO_MAIN_MENU, menuRows.getLast().getFirst().getCallbackData());
+
+        // Sort menu has aligned up/down arrows and Main menu + Back row
+        reset(tgClient);
+        realViews.updMenuToSortWalletsMenu(List.of(w1, w2, w3), user());
+        ArgumentCaptor<EditMessageText> sortCaptor = ArgumentCaptor.forClass(EditMessageText.class);
+        verify(tgClient).execute(sortCaptor.capture());
+        assertEquals(walletLabels.getWalletsSortManage(), sortCaptor.getValue().getText());
+        InlineKeyboardMarkup sortMarkup = sortCaptor.getValue().getReplyMarkup();
+        List<InlineKeyboardRow> sortRows = sortMarkup.getKeyboard();
+        assertEquals(4, sortRows.size());
+        // Row 0: no up, has down
+        assertEquals(InlineMenuCallbacks.SORT_WALLET_NOOP, sortRows.get(0).get(1).getCallbackData());
+        assertEquals(InlineMenuCallbacks.getSortWalletDownCallback(1L), sortRows.get(0).get(2).getCallbackData());
+        // Row 1: has up and down
+        assertEquals(InlineMenuCallbacks.getSortWalletUpCallback(2L), sortRows.get(1).get(1).getCallbackData());
+        assertEquals(InlineMenuCallbacks.getSortWalletDownCallback(2L), sortRows.get(1).get(2).getCallbackData());
+        // Row 2: has up, no down
+        assertEquals(InlineMenuCallbacks.getSortWalletUpCallback(3L), sortRows.get(2).get(1).getCallbackData());
+        assertEquals(InlineMenuCallbacks.SORT_WALLET_NOOP, sortRows.get(2).get(2).getCallbackData());
+        // Last row: Main menu + Back
+        assertEquals(InlineMenuCallbacks.TO_MAIN_MENU, sortRows.get(3).get(0).getCallbackData());
+        assertEquals(InlineMenuCallbacks.GO_BACK, sortRows.get(3).get(1).getCallbackData());
+    }
+
+    private UserWallet wallet(Long id, String label) {
+        UserWallet wallet = new UserWallet();
+        wallet.setId(id);
+        wallet.setLabel(label);
+        wallet.setAddress(ADDRESS);
+        return wallet;
+    }
+
+    private Update callback(String id, String data) {
+        CallbackQuery cb = new CallbackQuery();
+        cb.setId(id);
+        cb.setData(data);
+        Update update = new Update();
+        update.setCallbackQuery(cb);
+        return update;
     }
 
     private void setUserState(States currentState) {

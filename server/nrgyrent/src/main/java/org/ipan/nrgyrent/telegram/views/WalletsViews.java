@@ -1,5 +1,6 @@
 package org.ipan.nrgyrent.telegram.views;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.ipan.nrgyrent.domain.model.UserWallet;
@@ -11,6 +12,7 @@ import org.ipan.nrgyrent.telegram.utils.ParseUtils;
 import org.ipan.nrgyrent.telegram.utils.WalletTools;
 import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Component;
+import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
@@ -44,6 +46,30 @@ public class WalletsViews {
                 .replyMarkup(getWalletsMenuMarkup(wallets))
                 .build();
         tgClient.execute(message);
+    }
+
+    @Retryable
+    @SneakyThrows
+    public void updMenuToSortWalletsMenu(List<UserWallet> wallets, UserState userState) {
+        EditMessageText message = EditMessageText
+                .builder()
+                .chatId(userState.getChatId())
+                .messageId(userState.getMenuMessageId())
+                .text(walletLabels.getWalletsSortManage())
+                .replyMarkup(getSortWalletsMenuMarkup(wallets))
+                .build();
+        executeEditIgnoreNotModified(message, userState);
+    }
+
+    public void answerCallbackQuery(String callbackQueryId) {
+        if (callbackQueryId == null) {
+            return;
+        }
+        try {
+            tgClient.execute(AnswerCallbackQuery.builder().callbackQueryId(callbackQueryId).build());
+        } catch (Exception e) {
+            logger.debug("Failed to answer callback query {}", callbackQueryId, e);
+        }
     }
 
     @Retryable
@@ -113,12 +139,17 @@ public class WalletsViews {
                 .replyMarkup(commonViews.getToMainMenuAndBackMarkup())
                 .parseMode("MARKDOWN")
                 .build();
+        executeEditIgnoreNotModified(message, userState);
+    }
+
+    @SneakyThrows
+    private void executeEditIgnoreNotModified(EditMessageText message, UserState userState) {
         try {
             tgClient.execute(message);
         } catch (TelegramApiRequestException e) {
             if (Integer.valueOf(400).equals(e.getErrorCode()) && e.getApiResponse() != null
                     && e.getApiResponse().startsWith("Bad Request: message is not modified")) {
-                logger.debug("Wallet already exists prompt is already shown for chat {}, message {}",
+                logger.debug("Message is already up to date for chat {}, message {}",
                         userState.getChatId(), userState.getMenuMessageId());
                 return;
             }
@@ -171,6 +202,16 @@ public class WalletsViews {
                                         .build()));
         walletRows.forEach(builder::keyboardRow);
 
+        if (wallets.size() > 1) {
+            builder.keyboardRow(
+                    new InlineKeyboardRow(
+                            InlineKeyboardButton
+                                    .builder()
+                                    .text(walletLabels.sortWallets())
+                                    .callbackData(InlineMenuCallbacks.SORT_WALLETS)
+                                    .build()));
+        }
+
         return builder.keyboardRow(
                 new InlineKeyboardRow(
                         InlineKeyboardButton
@@ -180,6 +221,49 @@ public class WalletsViews {
                                 .build())
 
         )
+                .build();
+    }
+
+    private InlineKeyboardMarkup getSortWalletsMenuMarkup(List<UserWallet> wallets) {
+        InlineKeyboardMarkup.InlineKeyboardMarkupBuilder<?, ?> builder = InlineKeyboardMarkup.builder();
+        int size = wallets.size();
+        for (int i = 0; i < size; i++) {
+            UserWallet wallet = wallets.get(i);
+            List<InlineKeyboardButton> buttons = new ArrayList<>(3);
+            buttons.add(InlineKeyboardButton
+                    .builder()
+                    .text(getWalletLabel(wallet))
+                    .callbackData(InlineMenuCallbacks.SORT_WALLET_NOOP)
+                    .build());
+            buttons.add(InlineKeyboardButton
+                    .builder()
+                    .text(i > 0 ? "⬆️" : "·")
+                    .callbackData(i > 0
+                            ? InlineMenuCallbacks.getSortWalletUpCallback(wallet.getId())
+                            : InlineMenuCallbacks.SORT_WALLET_NOOP)
+                    .build());
+            buttons.add(InlineKeyboardButton
+                    .builder()
+                    .text(i < size - 1 ? "⬇️" : "·")
+                    .callbackData(i < size - 1
+                            ? InlineMenuCallbacks.getSortWalletDownCallback(wallet.getId())
+                            : InlineMenuCallbacks.SORT_WALLET_NOOP)
+                    .build());
+            builder.keyboardRow(new InlineKeyboardRow(buttons));
+        }
+
+        return builder.keyboardRow(
+                new InlineKeyboardRow(
+                        InlineKeyboardButton
+                                .builder()
+                                .text(commonLabels.toMainMenu())
+                                .callbackData(InlineMenuCallbacks.TO_MAIN_MENU)
+                                .build(),
+                        InlineKeyboardButton
+                                .builder()
+                                .text(commonLabels.goBack())
+                                .callbackData(InlineMenuCallbacks.GO_BACK)
+                                .build()))
                 .build();
     }
 

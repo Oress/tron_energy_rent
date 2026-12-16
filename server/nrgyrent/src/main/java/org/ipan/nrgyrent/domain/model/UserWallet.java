@@ -27,6 +27,9 @@ public class UserWallet {
 
     private String address;
 
+    @Column(name = "sort_order")
+    private Integer sortOrder;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;

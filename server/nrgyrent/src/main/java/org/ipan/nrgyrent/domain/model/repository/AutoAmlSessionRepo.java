@@ -29,6 +29,7 @@ public interface AutoAmlSessionRepo extends JpaRepository<AutoAmlSession, Long> 
             where (uv.user_id is null or uv.user_id = :userId)
               and (s.is_active = true or s.is_active is null)
               and (s.user_id is null or s.user_id = :userId)
+            order by uv.sort_order asc nulls last, coalesce(uv.created_at, s.created_at), uv.id asc nulls last
     """)
     List<WalletWithAutoAmlSession> findActiveSessionsWithWalletInfo(Long userId);
 }

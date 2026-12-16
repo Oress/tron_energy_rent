@@ -30,6 +30,14 @@ public class WalletLabels {
         return getLocalizedMessage("wallets.add");
     }
 
+    public String sortWallets() {
+        return getLocalizedMessage("wallets.sort");
+    }
+
+    public String getWalletsSortManage() {
+        return getLocalizedMessage("wallets.sort.manage");
+    }
+
     public String deleteWalletSuccess() {
         return getLocalizedMessage("wallets.delete.success");
     }
