@@ -67,14 +67,29 @@ public class UserWalletsHandler {
     @MatchState(state = States.WALLETS, updateTypes = UpdateType.CALLBACK_QUERY)
     public void handleDeleteWallet(UserState userState, Update update) {
         CallbackQuery callbackQuery = update.getCallbackQuery();
+        if (callbackQuery == null || callbackQuery.getData() == null) {
+            return;
+        }
         String data = callbackQuery.getData();
-        if (data.startsWith(InlineMenuCallbacks.DELETE_WALLETS)) {
-            String walletId = data.split(" ")[1];
-            userWalletService
-                    .deleteWallet(DeleteUserWalletCommand.builder()
-                            .walletId(Long.parseLong(walletId))
-                            .userId(userState.getTelegramId())
-                            .build());
+        if (data.startsWith(InlineMenuCallbacks.DELETE_WALLETS + " ")) {
+            String walletIdStr = data.substring(InlineMenuCallbacks.DELETE_WALLETS.length() + 1);
+            Long walletId;
+            try {
+                walletId = Long.parseLong(walletIdStr);
+            } catch (NumberFormatException e) {
+                logger.warn("Invalid wallet id for delete: {} user: {}", data, userState.getTelegramId());
+                return;
+            }
+            try {
+                userWalletService
+                        .deleteWallet(DeleteUserWalletCommand.builder()
+                                .walletId(walletId)
+                                .userId(userState.getTelegramId())
+                                .build());
+            } catch (IllegalArgumentException e) {
+                logger.warn("Cannot delete wallet {} for user {}: {}", walletId, userState.getTelegramId(), e.getMessage());
+                return;
+            }
             walletsViews.updMenuToDeleteWalletSuccessMenu(userState);
             telegramState.updateUserState(userState.getTelegramId(),
                     userState.withState(States.DELETE_WALLETS_SUCCESS));
@@ -84,10 +99,26 @@ public class UserWalletsHandler {
     @MatchState(state = States.WALLETS, updateTypes = UpdateType.CALLBACK_QUERY)
     public void handleOpenWallet(UserState userState, Update update) {
         CallbackQuery callbackQuery = update.getCallbackQuery();
+        if (callbackQuery == null || callbackQuery.getData() == null) {
+            return;
+        }
         String data = callbackQuery.getData();
         if (data.startsWith(WalletsViews.OPEN_WALLET)) {
-            String walletId = data.split(WalletsViews.OPEN_WALLET)[1];
-            Optional<UserWallet> byId = userWalletRepo.findById(Long.parseLong(walletId));
+            String walletIdStr = data.substring(WalletsViews.OPEN_WALLET.length());
+            Long walletId;
+            try {
+                walletId = Long.parseLong(walletIdStr);
+            } catch (NumberFormatException e) {
+                logger.warn("Invalid wallet id for open: {} user: {}", data, userState.getTelegramId());
+                return;
+            }
+            Optional<UserWallet> byId = userWalletRepo.findById(walletId);
+            if (byId.isEmpty() || byId.get().getUser() == null
+                    || !userState.getTelegramId().equals(byId.get().getUser().getTelegramId())) {
+                logger.warn("Unauthorized or missing wallet preview attempt: walletId={} user={}",
+                        walletId, userState.getTelegramId());
+                return;
+            }
             walletsViews.showWalletDetails(byId.get(), userState);
             telegramState.updateUserState(userState.getTelegramId(), userState.withState(States.USER_WALLET_PREVIEW));
         }

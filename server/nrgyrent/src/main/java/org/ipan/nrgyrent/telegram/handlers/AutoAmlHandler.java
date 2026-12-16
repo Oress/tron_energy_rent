@@ -20,6 +20,7 @@ import org.ipan.nrgyrent.telegram.statetransitions.MatchStates;
 import org.ipan.nrgyrent.telegram.statetransitions.TransitionHandler;
 import org.ipan.nrgyrent.telegram.statetransitions.UpdateType;
 import org.ipan.nrgyrent.telegram.utils.ParseUtils;
+import org.ipan.nrgyrent.telegram.utils.WalletTools;
 import org.ipan.nrgyrent.telegram.views.AutoAmlViews;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Update;
@@ -84,14 +85,30 @@ public class AutoAmlHandler {
         }
 
         if (payload.getSessionId() != null) {
-            // Deactivate existing session
-            AutoAmlSession session = autoAmlService.deactivateSession(payload.getSessionId(), AutoAmlSessionDeactivationReason.MANUAL);
+            // Deactivate existing session owned by this user
+            AutoAmlSession session;
+            try {
+                session = autoAmlService.deactivateSessionForUser(
+                        payload.getSessionId(), userState.getTelegramId(), AutoAmlSessionDeactivationReason.MANUAL);
+            } catch (IllegalArgumentException e) {
+                logger.warn("Cannot deactivate auto-AML session {} for user {}: {}",
+                        payload.getSessionId(), userState.getTelegramId(), e.getMessage());
+                List<WalletWithAutoAmlSession> walletsWithSessions =
+                        autoAmlSessionRepo.findActiveSessionsWithWalletInfo(userState.getTelegramId());
+                autoAmlViews.showAutoAmlMenu(userState, walletsWithSessions);
+                return;
+            }
             autoAmlViews.showSessionStopped(userState, session);
 
             List<WalletWithAutoAmlSession> walletsWithSessions = autoAmlSessionRepo.findActiveSessionsWithWalletInfo(userState.getTelegramId());
             Message message = autoAmlViews.showAutoAmlMenuMsg(userState, walletsWithSessions);
             telegramState.updateUserState(userState.getTelegramId(), userState.withMenuMessageId(message.getMessageId()));
         } else if (payload.getAddress() != null) {
+            if (!WalletTools.isValidTronAddress(payload.getAddress())) {
+                logger.warn("Invalid address in auto-AML callback: {} user: {}",
+                        payload.getAddress(), userState.getTelegramId());
+                return;
+            }
             // Start new session — prompt for threshold
             pendingAddresses.put(userState.getTelegramId(), payload.getAddress());
             autoAmlViews.showThresholdPrompt(userState);
@@ -116,7 +133,7 @@ public class AutoAmlHandler {
                 autoAmlViews.showInvalidThreshold(userState);
                 return;
             }
-        } catch (NumberFormatException e) {
+        } catch (IllegalArgumentException e) {
             autoAmlViews.showInvalidThreshold(userState);
             return;
         }

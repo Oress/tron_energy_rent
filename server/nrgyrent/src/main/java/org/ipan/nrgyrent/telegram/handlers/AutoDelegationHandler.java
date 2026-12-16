@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.ipan.nrgyrent.application.service.EnergyService;
 import org.ipan.nrgyrent.domain.exception.NotEnoughBalanceException;
 import org.ipan.nrgyrent.domain.exception.WalletAlreadyHasActiveSessionException;
+import org.ipan.nrgyrent.domain.exception.WalletSessionAlreadyDeactivatedException;
 import org.ipan.nrgyrent.domain.model.AppUser;
 import org.ipan.nrgyrent.domain.model.autodelegation.AutoDelegationSession;
 import org.ipan.nrgyrent.domain.model.UserWallet;
@@ -23,6 +24,7 @@ import org.ipan.nrgyrent.telegram.statetransitions.MatchState;
 import org.ipan.nrgyrent.telegram.statetransitions.MatchStates;
 import org.ipan.nrgyrent.telegram.statetransitions.TransitionHandler;
 import org.ipan.nrgyrent.telegram.statetransitions.UpdateType;
+import org.ipan.nrgyrent.telegram.utils.WalletTools;
 import org.ipan.nrgyrent.telegram.views.AutoDelegationViews;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Update;
@@ -80,13 +82,29 @@ public class AutoDelegationHandler {
         if (toggleWalletSession != null) {
             if (toggleWalletSession.getSessionId() != null) {
                 // If sessionId is not null that means that there is an existing session and user wants to terminate it.
-                AutoDelegationSession session = energyService.deactivateSessionManually(toggleWalletSession.getSessionId());
+                AutoDelegationSession session;
+                try {
+                    session = energyService.deactivateSessionManually(
+                            toggleWalletSession.getSessionId(), userState.getTelegramId());
+                } catch (IllegalArgumentException | WalletSessionAlreadyDeactivatedException e) {
+                    logger.warn("Cannot deactivate auto-delegation session {} for user {}: {}",
+                            toggleWalletSession.getSessionId(), userState.getTelegramId(), e.getMessage());
+                    List<WalletWithAutoTopupSession> walletsWithSessions =
+                            autoDelegationSessionRepo.findActiveSessionsWithWalletInfo(userState.getTelegramId());
+                    autoDelegationViews.autoDelegationMenu(userState, walletsWithSessions);
+                    return;
+                }
                 autoDelegationViews.autoDelegateSessionStoppedManually(userState, session);
 
                 List<WalletWithAutoTopupSession> walletsWithSessions = autoDelegationSessionRepo.findActiveSessionsWithWalletInfo(userState.getTelegramId());
                 Message message = autoDelegationViews.autoDelegationMenuMsg(userState, walletsWithSessions);
                 telegramState.updateUserState(userState.getTelegramId(), userState.withMenuMessageId(message.getMessageId()));
             } else if (toggleWalletSession.getAddress() != null) {
+                if (!WalletTools.isValidTronAddress(toggleWalletSession.getAddress())) {
+                    logger.warn("Invalid address in auto-delegation callback: {} user: {}",
+                            toggleWalletSession.getAddress(), userState.getTelegramId());
+                    return;
+                }
                 // If wallet is not null that means that it is a request to start a session.
                 AutoDelegationSession newSession = null;
                 try {

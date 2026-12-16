@@ -111,7 +111,17 @@ public class AmlHandler {
         if (id == null) {
             return;
         }
+        AppUser user = userService.getById(userState.getTelegramId());
+        Balance balance = user != null ? user.getBalanceToUse() : null;
+        if (balance == null) {
+            return;
+        }
         amlVerificationRepo.findById(id).ifPresent(v -> {
+            if (v.getBalance() == null || !balance.getId().equals(v.getBalance().getId())) {
+                logger.warn("Unauthorized AML report access attempt: verificationId={} user={}",
+                        id, userState.getTelegramId());
+                return;
+            }
             amlViews.showAmlVerificationReport(userState, v);
             telegramState.updateUserState(userState.getTelegramId(), userState.withState(States.AML_ITEM_PREVIEW));
         });

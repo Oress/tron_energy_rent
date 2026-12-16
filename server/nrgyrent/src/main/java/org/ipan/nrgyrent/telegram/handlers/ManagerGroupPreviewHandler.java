@@ -68,13 +68,24 @@ public class ManagerGroupPreviewHandler {
     @MatchState(state = States.MANAGER_GROUPS_ACTION_ADD_USERS, updateTypes = UpdateType.MESSAGE)
     public void handleUsers_end(UserState userState, Update update) {
         Message message = update.getMessage();
-        UsersShared usersShared = message.getUsersShared();
-        if (message != null && usersShared.getUsers() != null && !usersShared.getUsers().isEmpty()) {
+        UsersShared usersShared = message != null ? message.getUsersShared() : null;
+        if (usersShared != null && usersShared.getUsers() != null && !usersShared.getUsers().isEmpty()) {
             telegramMessages.deleteMessage(message);
             logger.info("Adding new users to group: {}", message.getText());
             Long telegramId = userState.getTelegramId();
 
             BalanceEdit openBalance = telegramState.getOrCreateBalanceEdit(telegramId);
+            AppUser caller = userService.getById(telegramId);
+            if (caller == null || !caller.isGroupManager() || caller.getGroupBalance() == null
+                    || !caller.getGroupBalance().getId().equals(openBalance.getSelectedBalanceId())) {
+                logger.error("Unauthorized manager add-users attempt: balanceId={} user={}",
+                        openBalance.getSelectedBalanceId(), userState);
+                if (userState.getMessagesToDelete() != null && !userState.getMessagesToDelete().isEmpty()) {
+                    telegramMessages.deleteMessages(userState.getChatId(), userState.getMessagesToDelete());
+                }
+                manageGroupActionsView.userNotManager(userState);
+                return;
+            }
 
             List<TgUserId> userIds = usersShared.getUsers().stream().map(user -> new TgUserId(user.getUserId(), user.getUsername(), user.getFirstName())).toList();
             try {
@@ -126,13 +137,24 @@ public class ManagerGroupPreviewHandler {
     @MatchState(state = States.MANAGER_GROUPS_ACTION_REMOVE_USERS, updateTypes = UpdateType.MESSAGE)
     public void handleRemoveUsers(UserState userState, Update update) {
         Message message = update.getMessage();
-        UsersShared usersShared = message.getUsersShared();
-        if (message != null && usersShared.getUsers() != null && !usersShared.getUsers().isEmpty()) {
+        UsersShared usersShared = message != null ? message.getUsersShared() : null;
+        if (usersShared != null && usersShared.getUsers() != null && !usersShared.getUsers().isEmpty()) {
             telegramMessages.deleteMessage(message);
             logger.info("Removing users from group: {}", message.getText());
             Long telegramId = userState.getTelegramId();
 
             BalanceEdit openBalance = telegramState.getOrCreateBalanceEdit(telegramId);
+            AppUser caller = userService.getById(telegramId);
+            if (caller == null || !caller.isGroupManager() || caller.getGroupBalance() == null
+                    || !caller.getGroupBalance().getId().equals(openBalance.getSelectedBalanceId())) {
+                logger.error("Unauthorized manager remove-users attempt: balanceId={} user={}",
+                        openBalance.getSelectedBalanceId(), userState);
+                if (userState.getMessagesToDelete() != null && !userState.getMessagesToDelete().isEmpty()) {
+                    telegramMessages.deleteMessages(userState.getChatId(), userState.getMessagesToDelete());
+                }
+                manageGroupActionsView.userNotManager(userState);
+                return;
+            }
 
             List<TgUserId> userIds = usersShared.getUsers().stream().map(user -> new TgUserId(user.getUserId(), user.getUsername(), user.getFirstName())).toList();
             try {

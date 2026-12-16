@@ -7,10 +7,13 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface AutoAmlSessionRepo extends JpaRepository<AutoAmlSession, Long> {
     List<AutoAmlSession> findByAddressAndUser_TelegramIdAndActive(String address, Long userTelegramId, Boolean active);
+
+    Optional<AutoAmlSession> findByIdAndUser_TelegramIdAndActive(Long id, Long userTelegramId, Boolean active);
 
     List<AutoAmlSession> findAllByActive(Boolean active);
 

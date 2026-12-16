@@ -1,5 +1,7 @@
 package org.ipan.nrgyrent.itrx.controller;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -47,8 +49,10 @@ public class ItrxCallbackController {
 
         String expectedSignature = new HmacUtils(HmacAlgorithms.HMAC_SHA_256, apiSecret).hmacHex(message);
 
-        if (!signature.equals(expectedSignature)) {
-            logger.error("Invalid signature: expected {}, got {}", expectedSignature, signature);
+        if (signature == null || !MessageDigest.isEqual(
+                expectedSignature.getBytes(StandardCharsets.UTF_8),
+                signature.getBytes(StandardCharsets.UTF_8))) {
+            logger.error("Invalid ITRX callback signature");
             return ResponseEntity.status(401).body("Invalid signature");
         }
 

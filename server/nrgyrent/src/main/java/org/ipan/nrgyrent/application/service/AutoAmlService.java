@@ -20,6 +20,7 @@ import org.ipan.nrgyrent.telegram.views.AutoAmlViews;
 import org.ipan.nrgyrent.tron.node.events.AutoAmlWatchlist;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 
 import java.time.Instant;
@@ -40,6 +41,7 @@ public class AutoAmlService {
     private final UserWalletService userWalletService;
     private final TelegramMessages telegramMessages;
 
+    @Transactional
     public AutoAmlSession createSession(Long userId, String address, Long thresholdSun, Long chatId, Integer messageToUpdate) {
         var existing = autoAmlSessionRepo.findByAddressAndUser_TelegramIdAndActive(address, userId, true);
         if (!existing.isEmpty()) {
@@ -64,17 +66,31 @@ public class AutoAmlService {
         return session;
     }
 
+    @Transactional
+    public AutoAmlSession deactivateSessionForUser(Long sessionId, Long userId, AutoAmlSessionDeactivationReason reason) {
+        AutoAmlSession session = autoAmlSessionRepo
+                .findByIdAndUser_TelegramIdAndActive(sessionId, userId, Boolean.TRUE)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Active auto-AML session not found for user: " + sessionId));
+        return performDeactivation(session, reason);
+    }
+
+    @Transactional
     public AutoAmlSession deactivateSession(Long sessionId, AutoAmlSessionDeactivationReason reason) {
         AutoAmlSession session = autoAmlSessionRepo.findById(sessionId)
                 .orElseThrow(() -> new IllegalArgumentException("Auto-AML session not found: " + sessionId));
+        return performDeactivation(session, reason);
+    }
 
+    private AutoAmlSession performDeactivation(AutoAmlSession session, AutoAmlSessionDeactivationReason reason) {
         session.setActive(false);
         session.setDeactivatedAt(Instant.now());
         session.setDeactivationReason(reason);
         autoAmlSessionRepo.save(session);
         autoAmlWatchlist.removeSession(session.getAddress(), session.getUser().getTelegramId());
 
-        logger.info("Deactivated auto-AML session id: {} address: {} reason: {}", sessionId, session.getAddress(), reason);
+        logger.info("Deactivated auto-AML session id: {} address: {} reason: {}",
+                session.getId(), session.getAddress(), reason);
         return session;
     }
 

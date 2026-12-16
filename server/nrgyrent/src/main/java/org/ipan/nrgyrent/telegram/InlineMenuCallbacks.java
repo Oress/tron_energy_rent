@@ -153,10 +153,7 @@ public class InlineMenuCallbacks {
         return AML_VIEW_ITEM + id;
     }
     public static Long getAmlViewItemId(String data) {
-        if (data != null && data.startsWith(AML_VIEW_ITEM)) {
-            return Long.parseLong(data.substring(AML_VIEW_ITEM.length()));
-        }
-        return null;
+        return extractLongId(data, AML_VIEW_ITEM);
     }
 
     public static final String NTFN_OK = "notification_ok";
@@ -274,12 +271,7 @@ public class InlineMenuCallbacks {
     }
 
     public static Long getWalletIdForQuickTx(String data) {
-        Long walletId = null;
-        if (data.startsWith(QUICK_TRANSACTION)) {
-            String walletIdStr = data.split(QUICK_TRANSACTION)[1];
-            walletId = Long.parseLong(walletIdStr);
-        }
-        return walletId;
+        return extractLongId(data, QUICK_TRANSACTION);
     }
 
     private static final String AML_CHECK_WALLET = "/aml_check_wallet/";
@@ -288,10 +280,7 @@ public class InlineMenuCallbacks {
     }
 
     public static Long getWalletIdForAmlCheck(String data) {
-        if (data != null && data.startsWith(AML_CHECK_WALLET)) {
-            return Long.parseLong(data.substring(AML_CHECK_WALLET.length()));
-        }
-        return null;
+        return extractLongId(data, AML_CHECK_WALLET);
     }
 
 
@@ -302,8 +291,8 @@ public class InlineMenuCallbacks {
 
     public static ToggleRefProgramSebesPayload getToggleRefProgramSebes(String data) {
         ToggleRefProgramSebesPayload payload = null;
-        if (data.startsWith(TOGGLE_REF_PROGRAM_SEBES)) {
-            String payloadStr = data.split(TOGGLE_REF_PROGRAM_SEBES)[1];
+        if (data != null && data.startsWith(TOGGLE_REF_PROGRAM_SEBES)) {
+            String payloadStr = data.substring(TOGGLE_REF_PROGRAM_SEBES.length());
 
             try {
                 payload = gson.fromJson(payloadStr, ToggleRefProgramSebesPayload.class);
@@ -328,8 +317,8 @@ public class InlineMenuCallbacks {
 
     public static ToggleWalletSessionPayload getToggleWalletSession(String data) {
         ToggleWalletSessionPayload payload = null;
-        if (data.startsWith(TOGGLE_AUTO_TOPUP)) {
-            String payloadStr = data.split(TOGGLE_AUTO_TOPUP)[1];
+        if (data != null && data.startsWith(TOGGLE_AUTO_TOPUP)) {
+            String payloadStr = data.substring(TOGGLE_AUTO_TOPUP.length());
 
             try {
                 payload = gson.fromJson(payloadStr, ToggleWalletSessionPayload.class);
@@ -353,8 +342,8 @@ public class InlineMenuCallbacks {
 
     public static ToggleWalletSessionPayload getToggleAutoAmlSession(String data) {
         ToggleWalletSessionPayload payload = null;
-        if (data.startsWith(TOGGLE_AUTO_AML)) {
-            String payloadStr = data.split(TOGGLE_AUTO_AML)[1];
+        if (data != null && data.startsWith(TOGGLE_AUTO_AML)) {
+            String payloadStr = data.substring(TOGGLE_AUTO_AML.length());
 
             try {
                 payload = gson.fromJson(payloadStr, ToggleWalletSessionPayload.class);

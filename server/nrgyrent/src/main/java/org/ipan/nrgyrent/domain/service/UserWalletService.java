@@ -112,7 +112,7 @@ public class UserWalletService {
                         userWallet.getUser().getTelegramId(),
                         Boolean.TRUE);
         activeSessions.forEach(session -> autoDelegationSessionDeactivator
-                .deactivateSessionManually(session.getId()));
+                .deactivateSessionManually(session.getId(), userWallet.getUser().getTelegramId()));
 
         em.remove(userWallet);
     }

@@ -109,9 +109,11 @@ public class EnergyService implements AutoDelegationSessionDeactivator {
 
     @Transactional
     @Override
-    public AutoDelegationSession deactivateSessionManually(Long sessionId) {
-        logger.info("AUTO DELEGATION. Deactivating auto delegation (manually) session id {} ", sessionId);
-        AutoDelegationSession byId = autoTopupConfigRepo.findById(sessionId).orElseThrow(() -> new IllegalStateException("Session is not found by id"));
+    public AutoDelegationSession deactivateSessionManually(Long sessionId, Long userId) {
+        logger.info("AUTO DELEGATION. Deactivating auto delegation (manually) session id {} user {}", sessionId, userId);
+        AutoDelegationSession byId = autoTopupConfigRepo
+                .findByIdAndUserTelegramIdAndActive(sessionId, userId, Boolean.TRUE)
+                .orElseThrow(() -> new IllegalArgumentException("Active session not found for user"));
         byId = deactivateSession(byId, AutoDelegationSessionStatus.STOPPED_BY_USER);
         autoDelegationSessionEventPublisher.publishSessionStoppedByUser(byId.getId());
         return byId;

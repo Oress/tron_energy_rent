@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -45,8 +47,10 @@ public class TrxxCallbackController {
 
         String expectedSignature = new HmacUtils(HmacAlgorithms.HMAC_SHA_256, apiSecret).hmacHex(message);
 
-        if (!signature.equals(expectedSignature)) {
-            logger.error("TRXX. Invalid signature: expected {}, got {}", expectedSignature, signature);
+        if (signature == null || !MessageDigest.isEqual(
+                expectedSignature.getBytes(StandardCharsets.UTF_8),
+                signature.getBytes(StandardCharsets.UTF_8))) {
+            logger.error("TRXX. Invalid callback signature");
             return ResponseEntity.status(401).body("Invalid signature");
         }
 

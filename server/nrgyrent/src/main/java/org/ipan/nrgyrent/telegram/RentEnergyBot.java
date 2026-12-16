@@ -85,8 +85,11 @@ public class RentEnergyBot implements LongPollingSingleThreadUpdateConsumer {
         }
 
         if (user != null) {
+            userState = userState.withRole(user.getRole());
+
             Balance groupBalance = user.getGroupBalance();
-            if (groupBalance != null && groupBalance.getManager() != null && user.getTelegramId() == groupBalance.getManager().getTelegramId()) {
+            if (groupBalance != null && groupBalance.getManager() != null
+                    && Objects.equals(user.getTelegramId(), groupBalance.getManager().getTelegramId())) {
                 userState = userState.withManagingGroupId(user.getGroupBalance().getId());
             } else {
                 userState = userState.withManagingGroupId(null);

@@ -196,7 +196,8 @@ public class ManageGroupSearchHandler {
             Balance balance = groupBalance.get();
 
             AppUser manager = balance.getManager();
-            if (manager != null && !manager.getTelegramId().equals(userState.getTelegramId())) {
+            if (manager == null || !Boolean.TRUE.equals(balance.getIsActive())
+                    || !manager.getTelegramId().equals(userState.getTelegramId())) {
                 logger.error("openGroupBalanceForManager User not manager found for ID: {}, user: {}", balanceId, userState);
                 manageGroupActionsView.userNotManager(userState);
                 return;

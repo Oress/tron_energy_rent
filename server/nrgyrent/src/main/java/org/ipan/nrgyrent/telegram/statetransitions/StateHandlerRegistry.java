@@ -38,7 +38,7 @@ public class StateHandlerRegistry {
 
         BiPredicate<UserState, Update> predicate = (userState, update) -> true;
 
-        if (state.forAdmin()) {
+        if (state.forAdmin() || state.state().name().startsWith("ADMIN_")) {
             predicate = (userState, update) -> UserRole.ADMIN.equals(userState.getRole());
         }
 
