@@ -3,6 +3,7 @@ package org.ipan.nrgyrent.domain.service;
 import java.util.List;
 
 import org.apache.commons.lang3.NotImplementedException;
+import org.ipan.nrgyrent.domain.exception.WalletAlreadyExistsException;
 import org.ipan.nrgyrent.domain.model.AppUser;
 import org.ipan.nrgyrent.domain.model.UserWallet;
 import org.ipan.nrgyrent.domain.model.autodelegation.AutoDelegationSession;
@@ -31,7 +32,8 @@ public class UserWalletService {
 
         List<UserWallet> alreadyPresent = userWalletRepo.findByUserTelegramIdAndAddress(command.getUserId(), command.getWalletAddress());
         if (!alreadyPresent.isEmpty()) {
-            throw new IllegalArgumentException("Wallet already exists");
+            throw WalletAlreadyExistsException.withExistingLabel(
+                    "Wallet already exists", alreadyPresent.getFirst().getLabel());
         }
 
         AppUser user = em.getReference(AppUser.class, command.getUserId());

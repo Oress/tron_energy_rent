@@ -38,6 +38,14 @@ public class WalletLabels {
         return getLocalizedMessage("wallets.add.success");
     }
 
+    public String walletAlreadyExists() {
+        return getLocalizedMessage("wallets.add.already_exists");
+    }
+
+    public String walletAlreadyExists(String label) {
+        return getLocalizedMessage("wallets.add.already_exists_with_label", label);
+    }
+
     public String promptAddress() {
         return getLocalizedMessage("wallets.prompt_address");
     }

@@ -3,6 +3,7 @@ package org.ipan.nrgyrent.telegram.handlers;
 import java.util.List;
 import java.util.Optional;
 
+import org.ipan.nrgyrent.domain.exception.WalletAlreadyExistsException;
 import org.ipan.nrgyrent.domain.model.UserWallet;
 import org.ipan.nrgyrent.domain.model.repository.UserWalletRepo;
 import org.ipan.nrgyrent.domain.service.UserWalletService;
@@ -24,7 +25,9 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 
 import lombok.AllArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @AllArgsConstructor
 @TransitionHandler
 public class UserWalletsHandler {
@@ -96,13 +99,20 @@ public class UserWalletsHandler {
     })
     public void handlePromptNewAddress(UserState userState, Update update) {
         Message message = update.getMessage();
-        if (!message.hasText()) {
+        if (message == null || !message.hasText()) {
             return;
         }
 
-        String text = message.getText();
+        String text = message.getText().trim();
 
         if (WalletTools.isValidTronAddress(text)) {
+            List<UserWallet> existingWallets = userWalletRepo.findByUserTelegramIdAndAddress(userState.getTelegramId(), text);
+            if (!existingWallets.isEmpty()) {
+                logger.info("User {} tried to add already existing wallet {}", userState.getTelegramId(), text);
+                walletsViews.updMenuToWalletAlreadyExists(userState, existingWallets.getFirst().getLabel());
+                return;
+            }
+
             AddWalletState addWalletState = telegramState.getOrCreateAddWalletState(userState.getTelegramId());
             telegramState.updateAddWalletState(userState.getTelegramId(), addWalletState.withAddress(text));
 
@@ -130,12 +140,30 @@ public class UserWalletsHandler {
         String text = message.getText();
 
         AddWalletState addWalletState = telegramState.getOrCreateAddWalletState(userState.getTelegramId());
-        userWalletService.createWallet(
-                AddOrUpdateUserWalletCommand.builder()
-                        .walletAddress(addWalletState.getAddress())
-                        .label(text)
-                        .userId(userState.getTelegramId())
-                        .build());
+        if (addWalletState.getAddress() == null || addWalletState.getAddress().isBlank()) {
+            logger.warn("Missing wallet address in AddWalletState for user {}", userState.getTelegramId());
+            telegramState.removeAddWalletState(userState.getTelegramId());
+            telegramState.updateUserState(userState.getTelegramId(), userState.withState(getAddressPromptState(userState.getState())));
+            walletsViews.updMenuToPromptWalletAddress(userState);
+            return;
+        }
+
+        try {
+            userWalletService.createWallet(
+                    AddOrUpdateUserWalletCommand.builder()
+                            .walletAddress(addWalletState.getAddress())
+                            .label(text)
+                            .userId(userState.getTelegramId())
+                            .build());
+        } catch (WalletAlreadyExistsException e) {
+            logger.warn("Wallet already exists for user {}: {}", userState.getTelegramId(), addWalletState.getAddress());
+            telegramState.removeAddWalletState(userState.getTelegramId());
+            telegramState.updateUserState(userState.getTelegramId(), userState.withState(getAddressPromptState(userState.getState())));
+            walletsViews.updMenuToWalletAlreadyExists(userState, e.getExistingLabel());
+            return;
+        }
+
+        telegramState.removeAddWalletState(userState.getTelegramId());
 
         States newState = switch (userState.getState()) {
             case States.AUTO_TOPUP_NEW_WALLET_PROMPT_LABEL -> States.AUTO_TOPUP_NEW_WALLET_PROMPT_SUCCESS;
@@ -144,5 +172,12 @@ public class UserWalletsHandler {
 
         telegramState.updateUserState(userState.getTelegramId(), userState.withState(newState));
         walletsViews.updMenuToAddWalletSuccessMenu(userState);
+    }
+
+    private States getAddressPromptState(States currentState) {
+        return switch (currentState) {
+            case States.AUTO_TOPUP_NEW_WALLET_PROMPT_LABEL -> States.AUTO_TOPUP_NEW_WALLET_PROMPT_ADDRESS;
+            default -> States.NEW_WALLET_PROMPT_ADDRESS;
+        };
     }
 }
