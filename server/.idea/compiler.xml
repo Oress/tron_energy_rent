@@ -53,6 +53,12 @@
         <module name="nrgyrent" />
       </profile>
     </annotationProcessing>
+    <bytecodeTargetLevel>
+      <module name="nrgyrent" target="21" />
+      <module name="nrgyrent_trongrid" target="1.8" />
+      <module name="nrgyrent_trongrid.main" target="1.8" />
+      <module name="nrgyrent_trongrid.test" target="1.8" />
+    </bytecodeTargetLevel>
   </component>
   <component name="JavacSettings">
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">
