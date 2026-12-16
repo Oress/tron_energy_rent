@@ -42,6 +42,11 @@ public class ItrxService implements EnergyProvider {
 
     public void processCallback(OrderCallbackRequest placeOrderResponse, EnergyProviderName energyProvider) {
         logger.info("Processing callback: {}", placeOrderResponse);
+        if (placeOrderResponse.isReclaim()) {
+            logger.info("Ignoring reclaim callback: provider={}, serial={}, receiveAddress={}, txid={}",
+                    energyProvider, placeOrderResponse.getSerial(), placeOrderResponse.getReceive_address(), placeOrderResponse.getTxid());
+            return;
+        }
         if (placeOrderResponse.out_trade_no != null) {
             UUID correlationId = UUID.fromString(placeOrderResponse.out_trade_no);
             logger.info("Correlation ID: {}", correlationId);

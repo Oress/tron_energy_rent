@@ -19,8 +19,13 @@ public class OrderCallbackRequest {
     public String receive_address; // receive address
     public String source; // order source
     public String period;
+    public Integer reclaim; // 1 means this is a reclaim notification
 
     public boolean isAutoDelegate() {
         return "count_delegate".equals(source);
+    }
+
+    public boolean isReclaim() {
+        return Integer.valueOf(1).equals(reclaim);
     }
 }
