@@ -273,6 +273,33 @@ class DashboardAnalyticsRepositoryTest {
         var options = repository.getFilterOptions("inex", 50);
         assertEquals(1, options.size());
         assertEquals("GROUP", options.getFirst().balanceType());
+
+        var atSearch = repository.getFilterOptions("@referrer1", 500);
+        assertEquals(1, atSearch.size());
+        assertEquals("referrer1", atSearch.getFirst().value());
+    }
+
+    @Test
+    void overviewMatchesMetabaseProfitAndExcludesNullSunSystemOrdersFromGrossProfit() throws Exception {
+        try (var st = connection.createStatement()) {
+            // System WITHDRAW_TRX_TO_BYBIT order: no user/balance/sun_amount, real provider fee
+            st.execute("""
+                    INSERT INTO nrg_orders VALUES (554, NULL, NULL, NULL, NULL, 4585000, NULL, 0, 1, 131000, 'TDEP1', 'corr-sys', 0, NULL, 'sysserial', 'COMPLETED', 'txsys', NULL, TIMESTAMP '2026-12-06 14:00:00');
+                    """);
+        }
+
+        var overview = repository.getOverview(null, null);
+
+        // Customer order #552: 3,500,000 - 1,365,000 - 500,000 = 1,635,000
+        // Manual change #1: 10,000,000 - 16,199,000 = -6,199,000
+        // System order #554 has sun_amount = NULL -> excluded from gross profit (matches Metabase)
+        long expectedOrdersProfit = (3_500_000L - 1_365_000L) - 500_000L + (10_000_000L - 16_199_000L);
+        long expectedAmlProfit = 5_800_000L - 3_814_000L;
+        assertEquals(expectedOrdersProfit, overview.ordersProfitSun());
+        assertEquals(expectedAmlProfit, overview.amlProfitSun());
+        assertEquals(expectedOrdersProfit + expectedAmlProfit, overview.totalProfitSun());
+        // Provider fee still includes both #552 (1,365,000) and system order #554 (4,585,000)
+        assertEquals(1_365_000L + 4_585_000L, overview.providerFeeSun());
     }
 
     @Test

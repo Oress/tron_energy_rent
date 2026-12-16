@@ -1,28 +1,20 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  computed,
   effect,
   inject,
   signal,
 } from '@angular/core';
-import {
-  HourlyDemandRow,
-  OverviewResponse,
-} from '../../core/models/dashboard.models';
+import { OverviewResponse } from '../../core/models/dashboard.models';
 import { TrxPipe } from '../../core/pipes/trx.pipe';
 import { DashboardApiService } from '../../core/services/dashboard-api.service';
 import { FilterStateService } from '../../core/services/filter-state.service';
 import {
   NrgBadgeComponent,
-  NrgBarChartComponent,
-  NrgBarDatum,
   NrgCardComponent,
   NrgKpiTileComponent,
   NrgSkeletonComponent,
 } from '../../ui';
-
-type WeekdayKey = 'all' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 
 @Component({
   selector: 'nrg-overview-page',
@@ -32,7 +24,6 @@ type WeekdayKey = 'all' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
     NrgCardComponent,
     NrgBadgeComponent,
     NrgKpiTileComponent,
-    NrgBarChartComponent,
     NrgSkeletonComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -55,10 +46,10 @@ type WeekdayKey = 'all' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 
             <div
               class="ov-hero__value nrg-mono-lg"
-              [class.nrg-text-profit]="d.ordersProfitSun >= 0"
-              [class.nrg-text-loss]="d.ordersProfitSun < 0"
+              [class.nrg-text-profit]="d.totalProfitSun >= 0"
+              [class.nrg-text-loss]="d.totalProfitSun < 0"
             >
-              {{ d.ordersProfitSun | trx: true }}
+              {{ d.totalProfitSun | trx: true }}
               <span class="ov-hero__unit">TRX</span>
             </div>
 
@@ -158,55 +149,6 @@ type WeekdayKey = 'all' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
             </div>
           </div>
         </nrg-card>
-
-        <!-- 4. Demand Analytics Charts -->
-        <section class="ov-charts-grid">
-          <nrg-card surface="low" padding="md">
-            <div class="ov-chart-card">
-              <div class="ov-section__head">
-                <h3 class="nrg-title-md ov-section__title">Сред. кол-во заказов в сутки</h3>
-                <span class="nrg-mono-sm nrg-text-primary">Пик ~{{ dailyPeak() }}</span>
-              </div>
-              <nrg-bar-chart
-                [data]="dailyChartData()"
-                [height]="144"
-                [showYAxis]="true"
-                [showXLabels]="true"
-              />
-            </div>
-          </nrg-card>
-
-          <nrg-card surface="low" padding="md">
-            <div class="ov-chart-card">
-              <div class="ov-section__head ov-section__head--wrap">
-                <h3 class="nrg-title-md ov-section__title">Активность по часам и дням недели</h3>
-                <nrg-badge tone="primary" [mono]="true">{{ hourlyPeakLabel() }}</nrg-badge>
-              </div>
-
-              <div class="ov-weekday-pills nrg-no-scrollbar">
-                @for (day of weekdayPills; track day.key) {
-                  <button
-                    type="button"
-                    class="ov-weekday-pill nrg-label-sm"
-                    [class.ov-weekday-pill--active]="selectedDay() === day.key"
-                    (click)="selectedDay.set(day.key)"
-                  >
-                    {{ day.label }}
-                  </button>
-                }
-              </div>
-
-              <nrg-bar-chart
-                [data]="hourlyChartData()"
-                [height]="118"
-                [showYAxis]="false"
-                [showXLabels]="false"
-                [dense]="true"
-                [axisMarkers]="['00:00', '06:00', '12:00', '18:00', '24:00']"
-              />
-            </div>
-          </nrg-card>
-        </section>
       }
     </div>
   `,
@@ -377,53 +319,6 @@ type WeekdayKey = 'all' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
         grid-template-columns: repeat(4, minmax(0, 1fr));
       }
     }
-
-    .ov-charts-grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 12px;
-    }
-
-    @media (min-width: 1024px) {
-      .ov-charts-grid {
-        grid-template-columns: 1fr 1fr;
-      }
-    }
-
-    .ov-chart-card {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .ov-weekday-pills {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      overflow-x: auto;
-      padding-bottom: 2px;
-    }
-
-    .ov-weekday-pill {
-      padding: 4px 10px;
-      border-radius: var(--nrg-radius-md);
-      border: none;
-      background: var(--nrg-surface-container);
-      color: var(--nrg-on-surface-variant);
-      flex-shrink: 0;
-      transition: all var(--nrg-motion-fast);
-    }
-
-    .ov-weekday-pill:hover {
-      background: var(--nrg-surface-high);
-      color: var(--nrg-on-surface);
-    }
-
-    .ov-weekday-pill--active {
-      background: var(--nrg-primary-container);
-      color: var(--nrg-on-primary-fixed);
-      font-weight: 600;
-    }
   `,
 })
 export class OverviewPageComponent {
@@ -432,63 +327,6 @@ export class OverviewPageComponent {
 
   readonly loading = signal(true);
   readonly data = signal<OverviewResponse | null>(null);
-  readonly selectedDay = signal<WeekdayKey>('all');
-
-  readonly weekdayPills: { key: WeekdayKey; label: string }[] = [
-    { key: 'all', label: 'Все' },
-    { key: 'mon', label: 'Пн' },
-    { key: 'tue', label: 'Вт' },
-    { key: 'wed', label: 'Ср' },
-    { key: 'thu', label: 'Чт' },
-    { key: 'fri', label: 'Пт' },
-    { key: 'sat', label: 'Сб' },
-    { key: 'sun', label: 'Вс' },
-  ];
-
-  readonly dailyChartData = computed<NrgBarDatum[]>(() => {
-    const d = this.data();
-    if (!d) return [];
-    return d.dailyDemand.map((p) => ({
-      key: String(p.dow),
-      label: p.label,
-      value: p.avgOrders,
-      tooltip: `${p.label}: ~${p.avgOrders.toFixed(1)} зак./день`,
-    }));
-  });
-
-  readonly dailyPeak = computed(() => {
-    const pts = this.data()?.dailyDemand ?? [];
-    if (!pts.length) return 0;
-    return Math.round(Math.max(...pts.map((p) => p.avgOrders)));
-  });
-
-  readonly hourlyChartData = computed<NrgBarDatum[]>(() => {
-    const rows = this.data()?.hourlyDemand ?? [];
-    const day = this.selectedDay();
-    return rows.map((row: HourlyDemandRow) => {
-      const val = row[day];
-      const hStart = String(row.hour).padStart(2, '0');
-      const hEnd = String(row.hour + 1).padStart(2, '0');
-      const formattedRange = `${hStart}:00–${hEnd}:00`;
-      return {
-        key: String(row.hour),
-        label: formattedRange,
-        value: val,
-        tooltip: `${formattedRange} • ${val.toFixed(1)} зак./ч`,
-      };
-    });
-  });
-
-  readonly hourlyPeakLabel = computed(() => {
-    const bars = this.hourlyChartData();
-    if (!bars.length) return 'Пик: —';
-    let best = bars[0];
-    for (const b of bars) {
-      if (b.value > best.value) best = b;
-    }
-    if (best.value <= 0) return 'Нет заказов';
-    return `Пик: ${best.label} • ${best.value.toFixed(1)} зак./ч`;
-  });
 
   constructor() {
     effect(() => {

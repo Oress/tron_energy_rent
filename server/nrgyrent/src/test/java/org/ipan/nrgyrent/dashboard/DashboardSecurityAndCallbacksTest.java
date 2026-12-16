@@ -127,9 +127,9 @@ class DashboardSecurityAndCallbacksTest {
         DashboardAdminPrincipal principal = new DashboardAdminPrincipal(
                 1001L, "ops_admin", "Ops", Instant.now().plusSeconds(3600));
         when(authService.authenticateToken("valid-token")).thenReturn(Optional.of(principal));
-        when(analyticsRepository.getOverview(any(), any(), any())).thenReturn(new OverviewResponse(
+        when(analyticsRepository.getOverview(any(), any())).thenReturn(new OverviewResponse(
                 100L, 50L, 150L, 500L, 10L, 5L, 2L, 1000L, 2000L, 300L, 20L, 800_000_000L,
-                List.of(), List.of(), List.of()
+                List.of()
         ));
 
         mockMvc.perform(get("/api/dashboard/overview")

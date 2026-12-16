@@ -38,27 +38,6 @@ public final class DashboardDtos {
     ) {
     }
 
-    public record DailyDemandPointDto(
-            int dow,
-            String label,
-            double avgOrders
-    ) {
-    }
-
-    public record HourlyDemandRowDto(
-            int hour,
-            String rangeLabel,
-            double all,
-            double sun,
-            double mon,
-            double tue,
-            double wed,
-            double thu,
-            double fri,
-            double sat
-    ) {
-    }
-
     public record OverviewResponse(
             long ordersProfitSun,
             long amlProfitSun,
@@ -72,9 +51,7 @@ public final class DashboardDtos {
             long userBalancesTotalSun,
             long pendingRefPayoutsSun,
             long lowLiquidityThresholdSun,
-            List<ProviderLiquidityDto> providers,
-            List<DailyDemandPointDto> dailyDemand,
-            List<HourlyDemandRowDto> hourlyDemand
+            List<ProviderLiquidityDto> providers
     ) {
     }
 

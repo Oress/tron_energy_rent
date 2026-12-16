@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   computed,
   effect,
   inject,
@@ -8,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { Subscription } from 'rxjs';
 import {
   BalanceTypeFilter,
   FilterOption,
@@ -60,12 +62,18 @@ import { NrgButtonComponent } from '../button/nrg-button.component';
                 <div class="nrg-quick-input-wrap">
                   <input
                     id="nrg-quick-order"
+                    name="orderLookup"
                     type="text"
                     class="nrg-input nrg-input-mono nrg-quick-input"
                     placeholder="№ Заказа itrx.io (3bfa8a51...)"
+                    autocomplete="off"
+                    autocorrect="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    enterkeyhint="search"
                     [ngModel]="orderLookup()"
                     (ngModelChange)="orderLookup.set($event)"
-                    (keydown.enter)="goInspect()"
+                    (keydown.enter)="onQuickOrderEnter($event)"
                   />
                   <button
                     type="button"
@@ -101,6 +109,7 @@ import { NrgButtonComponent } from '../button/nrg-button.component';
                   <label class="nrg-label-sm nrg-text-muted" for="nrg-date-from">Дата от</label>
                   <input
                     id="nrg-date-from"
+                    name="fromLocal"
                     type="datetime-local"
                     class="nrg-input nrg-input-mono"
                     [ngModel]="draft().fromLocal"
@@ -111,6 +120,7 @@ import { NrgButtonComponent } from '../button/nrg-button.component';
                   <label class="nrg-label-sm nrg-text-muted" for="nrg-date-to">Дата до</label>
                   <input
                     id="nrg-date-to"
+                    name="toLocal"
                     type="datetime-local"
                     class="nrg-input nrg-input-mono"
                     [ngModel]="draft().toLocal"
@@ -133,11 +143,19 @@ import { NrgButtonComponent } from '../button/nrg-button.component';
                 <div class="nrg-combobox__search">
                   <span class="material-symbols-outlined nrg-combobox__icon">search</span>
                   <input
-                    type="text"
+                    id="nrg-user-search"
+                    name="userSearch"
+                    type="search"
                     class="nrg-combobox__input"
                     placeholder="Поиск по @логину или группе..."
+                    aria-label="Поиск по логину или группе"
+                    autocomplete="off"
+                    autocorrect="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    enterkeyhint="search"
                     [ngModel]="userQuery()"
-                    (ngModelChange)="userQuery.set($event)"
+                    (ngModelChange)="onUserQueryChange($event)"
                   />
                 </div>
                 <div class="nrg-combobox__list nrg-no-scrollbar">
@@ -146,6 +164,7 @@ import { NrgButtonComponent } from '../button/nrg-button.component';
                       <span class="nrg-combobox__left">
                         <input
                           type="checkbox"
+                          name="loginOrGroup"
                           class="nrg-checkbox"
                           [checked]="isSelected(opt.value)"
                           (change)="toggleLogin(opt.value)"
@@ -157,8 +176,8 @@ import { NrgButtonComponent } from '../button/nrg-button.component';
                       </nrg-badge>
                     </label>
                   } @empty {
-                    <div class="nrg-combobox__empty nrg-label-sm nrg-text-muted">
-                      Совпадений не найдено
+                    <div class="nrg-combobox__empty nrg-label-sm nrg-text-muted" role="status" aria-live="polite">
+                      {{ optionsLoading() ? 'Поиск...' : 'Совпадений не найдено' }}
                     </div>
                   }
                 </div>
@@ -170,6 +189,7 @@ import { NrgButtonComponent } from '../button/nrg-button.component';
                 </label>
                 <input
                   id="nrg-first-name"
+                  name="firstName"
                   type="text"
                   class="nrg-input"
                   placeholder="Например: Тимур, Артур, Kassa Depozitov..."
@@ -504,10 +524,13 @@ export class NrgFilterSheetComponent {
   readonly filterState = inject(FilterStateService);
   private readonly api = inject(DashboardApiService);
   private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly orderLookup = signal('');
   readonly userQuery = signal('');
-  readonly options = signal<FilterOption[]>([]);
+  readonly baseOptions = signal<FilterOption[]>([]);
+  readonly remoteOptions = signal<FilterOption[]>([]);
+  readonly optionsLoading = signal(false);
   readonly draft = signal<GlobalFilterCriteria>(this.filterState.criteria());
 
   readonly periodPresets: { id: PeriodPreset; label: string }[] = [
@@ -532,12 +555,37 @@ export class NrgFilterSheetComponent {
     { id: 'CATFEE', label: 'CATFEE' },
   ];
 
+  private readonly knownOptions = new Map<string, FilterOption>();
+  private searchDebounce: ReturnType<typeof setTimeout> | null = null;
+  private searchSub: Subscription | null = null;
+  private initialLoadSub: Subscription | null = null;
+  private optionsLoaded = false;
+
   readonly filteredOptions = computed(() => {
-    const q = this.userQuery().trim().toLowerCase();
-    const list = this.options();
-    if (!q) return list;
-    return list.filter(
+    const rawQ = this.userQuery().trim().toLowerCase();
+    const q = rawQ.replace(/^@+/, '');
+    const merged = new Map<string, FilterOption>();
+
+    for (const opt of this.baseOptions()) {
+      merged.set(`${opt.value}|${opt.balanceType}`, opt);
+    }
+    for (const opt of this.remoteOptions()) {
+      merged.set(`${opt.value}|${opt.balanceType}`, opt);
+    }
+    if (!q) {
+      for (const selectedVal of this.draft().loginsOrGroups) {
+        for (const opt of this.knownOptions.values()) {
+          if (opt.value === selectedVal) {
+            merged.set(`${opt.value}|${opt.balanceType}`, opt);
+          }
+        }
+      }
+      return Array.from(merged.values());
+    }
+
+    return Array.from(merged.values()).filter(
       (o) =>
+        o.displayName.toLowerCase().includes(rawQ) ||
         o.displayName.toLowerCase().includes(q) ||
         o.value.toLowerCase().includes(q) ||
         (o.firstName ?? '').toLowerCase().includes(q),
@@ -555,24 +603,72 @@ export class NrgFilterSheetComponent {
     return count;
   });
 
-  private optionsLoaded = false;
-
   constructor() {
+    this.destroyRef.onDestroy(() => {
+      if (this.searchDebounce) clearTimeout(this.searchDebounce);
+      this.searchSub?.unsubscribe();
+      this.initialLoadSub?.unsubscribe();
+    });
+
     effect(() => {
       if (this.filterState.sheetOpen()) {
         const curr = this.filterState.criteria();
         this.draft.set({ ...curr, loginsOrGroups: [...curr.loginsOrGroups] });
         if (!this.optionsLoaded) {
           this.optionsLoaded = true;
-          this.api.getFilterOptions('', 150).subscribe({
-            next: (opts) => this.options.set(opts),
+          this.optionsLoading.set(true);
+          this.initialLoadSub = this.api.getFilterOptions('', 500).subscribe({
+            next: (opts) => {
+              this.rememberOptions(opts);
+              this.baseOptions.set(opts);
+              this.optionsLoading.set(false);
+            },
             error: () => {
               this.optionsLoaded = false;
+              this.optionsLoading.set(false);
             },
           });
         }
       }
     });
+  }
+
+  onUserQueryChange(val: string): void {
+    this.userQuery.set(val);
+    if (this.searchDebounce) {
+      clearTimeout(this.searchDebounce);
+      this.searchDebounce = null;
+    }
+    this.searchSub?.unsubscribe();
+    this.searchSub = null;
+
+    const trimmed = val.trim();
+    if (!trimmed) {
+      this.remoteOptions.set([]);
+      this.optionsLoading.set(false);
+      return;
+    }
+
+    this.optionsLoading.set(true);
+    this.searchDebounce = setTimeout(() => {
+      this.searchSub = this.api.getFilterOptions(trimmed, 100).subscribe({
+        next: (opts) => {
+          this.rememberOptions(opts);
+          this.remoteOptions.set(opts);
+          this.optionsLoading.set(false);
+        },
+        error: () => {
+          this.optionsLoading.set(false);
+        },
+      });
+    }, 200);
+  }
+
+  onQuickOrderEnter(event: Event): void {
+    if ((event as KeyboardEvent).isComposing) {
+      return;
+    }
+    this.goInspect();
   }
 
   selectPreset(preset: PeriodPreset): void {
@@ -607,7 +703,7 @@ export class NrgFilterSheetComponent {
   resetDraft(): void {
     const range = computePresetRange('30d');
     this.orderLookup.set('');
-    this.userQuery.set('');
+    this.onUserQueryChange('');
     this.draft.set({
       preset: '30d',
       fromLocal: range.fromLocal,
@@ -617,6 +713,12 @@ export class NrgFilterSheetComponent {
       balanceType: '',
       provider: '',
     });
+  }
+
+  private rememberOptions(opts: FilterOption[]): void {
+    for (const opt of opts) {
+      this.knownOptions.set(`${opt.value}|${opt.balanceType}`, opt);
+    }
   }
 
   applyDraft(): void {

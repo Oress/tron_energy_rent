@@ -13,7 +13,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -25,7 +24,6 @@ import java.util.Map;
 @Slf4j
 public class DashboardAnalyticsRepository {
     private static final BigDecimal SUN_PER_TRX = BigDecimal.valueOf(1_000_000L);
-    private static final String[] DOW_LABELS = {"Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"};
 
     private final NamedParameterJdbcTemplate jdbc;
     private final long lowLiquidityThresholdSun;
@@ -40,7 +38,7 @@ public class DashboardAnalyticsRepository {
 
     public List<FilterOptionDto> getFilterOptions(String query, int limit) {
         MapSqlParameterSource params = new MapSqlParameterSource();
-        params.addValue("limit", Math.min(Math.max(limit, 1), 200));
+        params.addValue("limit", Math.min(Math.max(limit, 1), 1000));
 
         StringBuilder sql = new StringBuilder("""
                 SELECT DISTINCT
@@ -58,14 +56,17 @@ public class DashboardAnalyticsRepository {
                 """);
 
         if (hasText(query)) {
-            sql.append("""
-                      AND (
-                          LOWER(COALESCE(b.label, '')) LIKE LOWER(:q)
-                          OR LOWER(COALESCE(u.telegram_username, '')) LIKE LOWER(:q)
-                          OR LOWER(COALESCE(u.telegram_first_name, '')) LIKE LOWER(:q)
-                      )
-                    """);
-            params.addValue("q", "%" + query.trim() + "%");
+            String normalized = stripAt(query.trim());
+            if (!normalized.isEmpty()) {
+                sql.append("""
+                          AND (
+                              LOWER(COALESCE(b.label, '')) LIKE LOWER(:q)
+                              OR LOWER(COALESCE(u.telegram_username, '')) LIKE LOWER(:q)
+                              OR LOWER(COALESCE(u.telegram_first_name, '')) LIKE LOWER(:q)
+                          )
+                        """);
+                params.addValue("q", "%" + normalized + "%");
+            }
         }
 
         sql.append(" ORDER BY balance_type ASC, opt_value ASC LIMIT :limit");
@@ -78,8 +79,7 @@ public class DashboardAnalyticsRepository {
         ));
     }
 
-    public OverviewResponse getOverview(Instant from, Instant to, String tz) {
-        String safeTz = resolveValidTimeZone(tz);
+    public OverviewResponse getOverview(Instant from, Instant to) {
         MapSqlParameterSource periodParams = new MapSqlParameterSource();
         LocalDateTime fromUtc = toUtcLdt(from);
         LocalDateTime toUtc = toUtcLdt(to);
@@ -95,7 +95,7 @@ public class DashboardAnalyticsRepository {
         String orderDateWhere = buildTimestampFilter("o.created_at", fromUtc, toUtc, orderParams);
         Map<String, Long> orderAgg = jdbc.queryForObject("""
                 SELECT
-                    COALESCE(SUM(COALESCE(o.sun_amount, 0) - COALESCE(o.itrx_fee_sun_amount, 0)), 0) AS gross_profit,
+                    COALESCE(SUM(CASE WHEN o.sun_amount IS NOT NULL THEN o.sun_amount - COALESCE(o.itrx_fee_sun_amount, 0) ELSE 0 END), 0) AS gross_profit,
                     COALESCE(SUM(COALESCE(c.amount_sun, 0)), 0) AS ref_commissions,
                     COALESCE(SUM(COALESCE(o.itrx_fee_sun_amount, 0)), 0) AS provider_fee,
                     COALESCE(SUM(COALESCE(o.ref_program_profit_remainder, 0)), 0) AS ref_remainder
@@ -212,9 +212,6 @@ public class DashboardAnalyticsRepository {
                 new ProviderLiquidityDto("CATFEE", "catfee.io", catfee.balanceSun(), catfee.balanceSun() < lowLiquidityThresholdSun, catfee.updatedAt())
         );
 
-        List<DailyDemandPointDto> dailyDemand = getDailyDemand(safeTz);
-        List<HourlyDemandRowDto> hourlyDemand = getHourlyDemand(safeTz);
-
         return new OverviewResponse(
                 ordersProfitSun,
                 amlProfitSun,
@@ -228,95 +225,8 @@ public class DashboardAnalyticsRepository {
                 userBalancesTotalSun,
                 pendingRefPayoutsSun,
                 lowLiquidityThresholdSun,
-                providers,
-                dailyDemand,
-                hourlyDemand
+                providers
         );
-    }
-
-    public List<DailyDemandPointDto> getDailyDemand(String tz) {
-        String safeTz = resolveValidTimeZone(tz);
-        MapSqlParameterSource params = new MapSqlParameterSource("tz", safeTz);
-        String sql = """
-                SELECT dow, AVG(opd) AS avg_orders
-                FROM (
-                    SELECT
-                        CAST(EXTRACT(DOW FROM ((o.created_at AT TIME ZONE 'UTC') AT TIME ZONE :tz)) AS INTEGER) AS dow,
-                        DATE_TRUNC('day', ((o.created_at AT TIME ZONE 'UTC') AT TIME ZONE :tz)) AS day_bucket,
-                        COUNT(1) AS opd
-                    FROM nrg_orders o
-                    WHERE o.created_at IS NOT NULL
-                    GROUP BY 1, 2
-                ) daily
-                GROUP BY dow
-                ORDER BY dow
-                """;
-
-        Map<Integer, Double> byDow = new LinkedHashMap<>();
-        jdbc.query(sql, params, rs -> {
-            byDow.put(rs.getInt("dow"), rs.getDouble("avg_orders"));
-        });
-
-        List<DailyDemandPointDto> result = new ArrayList<>(7);
-        for (int dow = 0; dow < 7; dow++) {
-            result.add(new DailyDemandPointDto(dow, DOW_LABELS[dow], round2(byDow.getOrDefault(dow, 0.0))));
-        }
-        return result;
-    }
-
-    public List<HourlyDemandRowDto> getHourlyDemand(String tz) {
-        String safeTz = resolveValidTimeZone(tz);
-        MapSqlParameterSource params = new MapSqlParameterSource("tz", safeTz);
-        String sql = """
-                SELECT dow, h, AVG(opd) AS avg_orders
-                FROM (
-                    SELECT
-                        CAST(EXTRACT(DOW FROM ((o.created_at AT TIME ZONE 'UTC') AT TIME ZONE :tz)) AS INTEGER) AS dow,
-                        CAST(EXTRACT(HOUR FROM ((o.created_at AT TIME ZONE 'UTC') AT TIME ZONE :tz)) AS INTEGER) AS h,
-                        DATE_TRUNC('day', ((o.created_at AT TIME ZONE 'UTC') AT TIME ZONE :tz)) AS day_bucket,
-                        COUNT(1) AS opd
-                    FROM nrg_orders o
-                    WHERE o.created_at IS NOT NULL
-                    GROUP BY 1, 2, 3
-                ) hourly
-                GROUP BY dow, h
-                """;
-
-        double[][] matrix = new double[24][7];
-        jdbc.query(sql, params, rs -> {
-            int dow = rs.getInt("dow");
-            int h = rs.getInt("h");
-            if (dow >= 0 && dow < 7 && h >= 0 && h < 24) {
-                matrix[h][dow] = rs.getDouble("avg_orders");
-            }
-        });
-
-        List<HourlyDemandRowDto> rows = new ArrayList<>(24);
-        for (int h = 0; h < 24; h++) {
-            double sum = 0.0;
-            int nonZeroDays = 0;
-            for (int d = 0; d < 7; d++) {
-                sum += matrix[h][d];
-                if (matrix[h][d] > 0) {
-                    nonZeroDays++;
-                }
-            }
-            double allAvg = nonZeroDays == 0 ? 0.0 : sum / 7.0;
-            String rangeLabel = String.format("%02d-%02d", h, h + 1);
-            rows.add(new HourlyDemandRowDto(
-                    h,
-                    rangeLabel,
-                    round2(allAvg),
-                    round2(matrix[h][0]),
-                    round2(matrix[h][1]),
-                    round2(matrix[h][2]),
-                    round2(matrix[h][3]),
-                    round2(matrix[h][4]),
-                    round2(matrix[h][5]),
-                    round2(matrix[h][6])
-            ));
-        }
-        return rows;
     }
 
     public OrdersPageResponse getOrders(
@@ -1508,13 +1418,6 @@ public class DashboardAnalyticsRepository {
         return val == null ? null : ((Number) val).intValue();
     }
 
-    private static String resolveValidTimeZone(String tz) {
-        if (hasText(tz) && ZoneId.getAvailableZoneIds().contains(tz.trim())) {
-            return tz.trim();
-        }
-        return "UTC";
-    }
-
     private static boolean hasText(String s) {
         return s != null && !s.isBlank();
     }
@@ -1529,10 +1432,6 @@ public class DashboardAnalyticsRepository {
 
     private static boolean containsIgnoreCase(String haystack, String needleLower) {
         return haystack != null && haystack.toLowerCase().contains(needleLower);
-    }
-
-    private static double round2(double value) {
-        return Math.round(value * 100.0) / 100.0;
     }
 
     private static final class MutableReferralNode {

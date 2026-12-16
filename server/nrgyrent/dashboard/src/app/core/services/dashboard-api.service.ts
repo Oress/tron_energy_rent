@@ -40,10 +40,7 @@ export class DashboardApiService {
   private readonly http = inject(HttpClient);
   private readonly base = '/api/dashboard';
 
-  private readonly browserTz =
-    Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-
-  getFilterOptions(q = '', limit = 100): Observable<FilterOption[]> {
+  getFilterOptions(q = '', limit = 500): Observable<FilterOption[]> {
     let params = new HttpParams().set('limit', String(limit));
     if (q.trim()) {
       params = params.set('q', q.trim());
@@ -55,7 +52,7 @@ export class DashboardApiService {
   }
 
   getOverview(fromUtc?: string | null, toUtc?: string | null): Observable<OverviewResponse> {
-    let params = new HttpParams().set('tz', this.browserTz);
+    let params = new HttpParams();
     if (fromUtc) params = params.set('from', fromUtc);
     if (toUtc) params = params.set('to', toUtc);
     return this.http.get<OverviewResponse>(`${this.base}/overview`, {

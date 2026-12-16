@@ -28,25 +28,6 @@ export interface ProviderLiquidity {
   updatedAt: string | null;
 }
 
-export interface DailyDemandPoint {
-  dow: number;
-  label: string;
-  avgOrders: number;
-}
-
-export interface HourlyDemandRow {
-  hour: number;
-  rangeLabel: string;
-  all: number;
-  sun: number;
-  mon: number;
-  tue: number;
-  wed: number;
-  thu: number;
-  fri: number;
-  sat: number;
-}
-
 export interface OverviewResponse {
   ordersProfitSun: number;
   amlProfitSun: number;
@@ -61,8 +42,6 @@ export interface OverviewResponse {
   pendingRefPayoutsSun: number;
   lowLiquidityThresholdSun: number;
   providers: ProviderLiquidity[];
-  dailyDemand: DailyDemandPoint[];
-  hourlyDemand: HourlyDemandRow[];
 }
 
 export interface OrderItem {

@@ -19,7 +19,7 @@ public class DashboardAnalyticsController {
     @GetMapping("/filters/options")
     public List<FilterOptionDto> getFilterOptions(
             @RequestParam(required = false) String q,
-            @RequestParam(defaultValue = "100") int limit
+            @RequestParam(defaultValue = "500") int limit
     ) {
         return analyticsRepository.getFilterOptions(q, limit);
     }
@@ -27,10 +27,9 @@ public class DashboardAnalyticsController {
     @GetMapping("/overview")
     public OverviewResponse getOverview(
             @RequestParam(required = false) Instant from,
-            @RequestParam(required = false) Instant to,
-            @RequestParam(defaultValue = "UTC") String tz
+            @RequestParam(required = false) Instant to
     ) {
-        return analyticsRepository.getOverview(from, to, tz);
+        return analyticsRepository.getOverview(from, to);
     }
 
     @GetMapping("/orders")

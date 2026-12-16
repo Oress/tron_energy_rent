@@ -4,7 +4,6 @@ export { NrgButtonComponent } from './button/nrg-button.component';
 export { NrgKpiTileComponent } from './kpi-tile/nrg-kpi-tile.component';
 export { NrgSegmentedTabsComponent, type NrgTabItem } from './segmented-tabs/nrg-segmented-tabs.component';
 export { NrgCopyChipComponent } from './copy-chip/nrg-copy-chip.component';
-export { NrgBarChartComponent, type NrgBarDatum } from './bar-chart/nrg-bar-chart.component';
 export { NrgPaginationComponent } from './pagination/nrg-pagination.component';
 export { NrgEmptyStateComponent } from './empty-state/nrg-empty-state.component';
 export { NrgSkeletonComponent } from './skeleton/nrg-skeleton.component';

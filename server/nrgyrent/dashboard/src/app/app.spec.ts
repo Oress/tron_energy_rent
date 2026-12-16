@@ -1,18 +1,20 @@
-import { TestBed } from '@angular/core/testing';
+import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { App } from './app';
 import { TrxPipe } from './core/pipes/trx.pipe';
 import { ShortHashPipe } from './core/pipes/short-hash.pipe';
 import { computePresetRange, FilterStateService } from './core/services/filter-state.service';
 import { LoginPageComponent } from './features/login/login.page';
-import { NrgSegmentedTabsComponent } from './ui';
+import { OverviewPageComponent } from './features/overview/overview.page';
+import { NrgFilterSheetComponent, NrgSegmentedTabsComponent } from './ui';
 
 describe('NRGYRent Ops Dashboard', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideRouter([]), provideHttpClient()],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
   });
 
@@ -79,4 +81,63 @@ describe('NRGYRent Ops Dashboard', () => {
     expect(text).not.toContain('telegram');
     expect(text).not.toContain('администратор');
   });
+
+  it('renders totalProfitSun in overview hero and omits demand charts', () => {
+    const httpMock = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(OverviewPageComponent);
+    fixture.detectChanges();
+
+    const req = httpMock.expectOne((r) => r.url === '/api/dashboard/overview');
+    expect(req.request.params.has('tz')).toBeFalse();
+    req.flush({
+      ordersProfitSun: 3_470_632_100,
+      amlProfitSun: 57_821_414,
+      totalProfitSun: 3_528_453_514,
+      netLiquiditySun: 2_114_909_485,
+      providerFeeSun: 6_003_689_000,
+      refPayoutsSun: 777_436_500,
+      refProfitRemainderSun: 0,
+      depositsPeriodSun: 10_796_578_437,
+      depositsAllTimeSun: 309_785_079_858,
+      userBalancesTotalSun: 5_763_970_380,
+      pendingRefPayoutsSun: 23_977_000,
+      lowLiquidityThresholdSun: 800_000_000,
+      providers: [],
+    });
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('+3,528.454');
+    expect(text).toContain('AML: +57.821 TRX');
+    expect(text).not.toContain('Сред. кол-во заказов в сутки');
+    expect(text).not.toContain('Активность по часам и дням недели');
+    httpMock.verify();
+  });
+
+  it('queries server-side filter options when searching in NrgFilterSheetComponent', fakeAsync(() => {
+    const httpMock = TestBed.inject(HttpTestingController);
+    const filterState = TestBed.inject(FilterStateService);
+    const fixture = TestBed.createComponent(NrgFilterSheetComponent);
+
+    filterState.openSheet();
+    fixture.detectChanges();
+
+    const initReq = httpMock.expectOne('/api/dashboard/filters/options?limit=500');
+    initReq.flush([
+      { value: 'INEX', displayName: 'INEX', firstName: null, balanceType: 'GROUP' },
+    ]);
+    fixture.detectChanges();
+
+    fixture.componentInstance.onUserQueryChange('@Opexyz');
+    tick(250);
+
+    const searchReq = httpMock.expectOne('/api/dashboard/filters/options?limit=100&q=@Opexyz');
+    searchReq.flush([
+      { value: 'Opexyz', displayName: '@Opexyz', firstName: 'Дмитрий', balanceType: 'INDIVIDUAL' },
+    ]);
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.filteredOptions().map((o) => o.value)).toEqual(['Opexyz']);
+    httpMock.verify();
+  }));
 });
