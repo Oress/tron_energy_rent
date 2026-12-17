@@ -46,7 +46,7 @@ import {
           <input
             type="text"
             name="q"
-            class="insp-lookup__input nrg-mono-sm"
+            class="insp-lookup__input nrg-input-mono"
             placeholder="№ заказа itrx.io, correlation_id, TxID или ID..."
             [ngModel]="query()"
             (ngModelChange)="query.set($event)"
@@ -226,6 +226,15 @@ import {
               />
             </div>
             <div class="insp-kv">
+              <span class="nrg-body-sm nrg-text-secondary">Кошелёк пополнения</span>
+              <nrg-copy-chip
+                [value]="o.depositAddress"
+                [head]="6"
+                [tail]="6"
+                [externalUrl]="o.depositAddress ? 'https://tronscan.org/#/address/' + o.depositAddress : null"
+              />
+            </div>
+            <div class="insp-kv">
               <span class="nrg-body-sm nrg-text-secondary">№ Заказа ITRX.io</span>
               <nrg-copy-chip [value]="o.serial" [head]="8" [tail]="8" />
             </div>
@@ -323,10 +332,11 @@ import {
     .insp-lookup__input {
       flex: 1;
       min-width: 0;
-      height: 32px;
+      min-height: 32px;
       border: none;
       background: transparent;
       outline: none;
+      font-size: var(--nrg-input-font-size);
       color: var(--nrg-on-surface);
     }
 

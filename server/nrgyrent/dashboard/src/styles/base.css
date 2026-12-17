@@ -4,6 +4,26 @@
   box-sizing: border-box;
 }
 
+:root {
+  --nrg-input-font-size: 13px;
+  --nrg-input-min-height: 38px;
+}
+
+/* Prevent iOS/mobile Safari auto-zoom on input focus (triggers whenever font-size < 16px) */
+@media (pointer: coarse), (hover: none), (max-width: 767.98px) {
+  :root {
+    --nrg-input-font-size: 16px;
+    --nrg-input-min-height: 42px;
+  }
+}
+
+@supports (-webkit-touch-callout: none) {
+  :root {
+    --nrg-input-font-size: 16px;
+    --nrg-input-min-height: 42px;
+  }
+}
+
 html,
 body {
   margin: 0;
@@ -14,6 +34,8 @@ body {
   font-family: var(--nrg-font-body);
   font-size: 14px;
   line-height: 20px;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -21,6 +43,15 @@ body {
 a {
   color: inherit;
   text-decoration: none;
+  touch-action: manipulation;
+}
+
+button,
+input,
+select,
+textarea,
+label {
+  touch-action: manipulation;
 }
 
 button,
@@ -29,6 +60,12 @@ select,
 textarea {
   font-family: inherit;
   color: inherit;
+}
+
+input:not([type='checkbox']):not([type='radio']),
+select,
+textarea {
+  font-size: var(--nrg-input-font-size);
 }
 
 button {
@@ -90,13 +127,13 @@ button {
 /* Shared dark form inputs */
 .nrg-input {
   width: 100%;
-  height: 38px;
+  min-height: var(--nrg-input-min-height);
   padding: 0 12px;
   border-radius: var(--nrg-radius-md);
   border: 1px solid var(--nrg-border);
   background: var(--nrg-surface-lowest);
   color: var(--nrg-on-surface);
-  font-size: 13px;
+  font-size: var(--nrg-input-font-size);
   outline: none;
   transition: border-color var(--nrg-motion-fast), background-color var(--nrg-motion-fast);
 }

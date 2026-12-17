@@ -229,6 +229,18 @@ type OrdersSubTab = 'all' | 'refunded' | 'autodelegation';
                         </span>
                       </div>
                     </div>
+
+                    @if (o.depositAddress) {
+                      <div class="ord-card__wallet">
+                        <span class="nrg-label-sm nrg-text-secondary">Кошелёк пополнения</span>
+                        <nrg-copy-chip
+                          [value]="o.depositAddress"
+                          [head]="6"
+                          [tail]="6"
+                          [externalUrl]="'https://tronscan.org/#/address/' + o.depositAddress"
+                        />
+                      </div>
+                    }
                   </div>
                 </nrg-card>
               }
@@ -253,6 +265,7 @@ type OrdersSubTab = 'all' | 'refunded' | 'autodelegation';
                       <th class="num">Прибыль</th>
                       <th>Статус</th>
                       <th>Получатель</th>
+                      <th>Кошелёк пополнения</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -294,6 +307,12 @@ type OrdersSubTab = 'all' | 'refunded' | 'autodelegation';
                           <nrg-copy-chip
                             [value]="o.receiveAddress"
                             [externalUrl]="o.receiveAddress ? 'https://tronscan.org/#/address/' + o.receiveAddress : null"
+                          />
+                        </td>
+                        <td>
+                          <nrg-copy-chip
+                            [value]="o.depositAddress"
+                            [externalUrl]="o.depositAddress ? 'https://tronscan.org/#/address/' + o.depositAddress : null"
                           />
                         </td>
                       </tr>
@@ -559,6 +578,14 @@ type OrdersSubTab = 'all' | 'refunded' | 'autodelegation';
 
     .ord-profit {
       font-weight: 600;
+    }
+
+    .ord-card__wallet {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 2px;
     }
 
     .ord-auto-preview {

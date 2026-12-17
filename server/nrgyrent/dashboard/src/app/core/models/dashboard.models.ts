@@ -68,6 +68,7 @@ export interface OrderItem {
   messageToUpdate: number | null;
   activationFeeSun: number;
   autodelegateSessionId: number | null;
+  depositAddress: string | null;
 }
 
 export interface OrdersCounts {

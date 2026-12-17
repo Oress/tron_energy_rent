@@ -47,7 +47,8 @@ class DashboardOrdersExportServiceTest {
                 "corr-1",
                 9001L,
                 1_100_000L,
-                312L
+                312L,
+                "TDEP1"
         );
         OrderDto refunded = new OrderDto(
                 553L,
@@ -72,7 +73,8 @@ class DashboardOrdersExportServiceTest {
                 "corr-2",
                 null,
                 0L,
-                null
+                null,
+                "TDEP2"
         );
 
         doAnswer(invocation -> {
@@ -131,7 +133,8 @@ class DashboardOrdersExportServiceTest {
             assertEquals(0.1, row2.getCell(13).getNumericCellValue(), 1e-6);
             assertEquals(1.635, row2.getCell(14).getNumericCellValue(), 1e-6);
             assertEquals(1.1, row2.getCell(15).getNumericCellValue(), 1e-6);
-            assertEquals(312.0, row2.getCell(21).getNumericCellValue());
+            assertEquals("TDEP1", row2.getCell(18).getStringCellValue());
+            assertEquals(312.0, row2.getCell(22).getNumericCellValue());
         }
     }
 

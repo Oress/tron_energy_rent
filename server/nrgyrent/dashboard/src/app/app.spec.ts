@@ -7,6 +7,7 @@ import { TrxPipe } from './core/pipes/trx.pipe';
 import { ShortHashPipe } from './core/pipes/short-hash.pipe';
 import { computePresetRange, FilterStateService } from './core/services/filter-state.service';
 import { LoginPageComponent } from './features/login/login.page';
+import { OrderInspectorPageComponent } from './features/order-inspector/order-inspector.page';
 import { OrdersPageComponent } from './features/orders/orders.page';
 import { OverviewPageComponent } from './features/overview/overview.page';
 import { NrgFilterSheetComponent, NrgSegmentedTabsComponent } from './ui';
@@ -247,6 +248,61 @@ describe('NRGYRent Ops Dashboard', () => {
       fakeBlob,
       'orders_refunded_2026-12-01_2026-12-31.xlsx',
     );
+    httpMock.verify();
+  });
+
+  it('displays copyable deposit wallet address in order cards and order inspector', () => {
+    const httpMock = TestBed.inject(HttpTestingController);
+    const sampleOrder = {
+      id: 552,
+      createdAt: '2026-12-06T11:00:00Z',
+      username: 'referrer1',
+      firstName: 'Alex',
+      balanceType: 'INDIVIDUAL' as const,
+      balanceLabel: null,
+      txAmount: 1,
+      energyAmount: 65_000,
+      energyProvider: 'NETTS',
+      tariffLabel: 'Стандартный',
+      sunAmount: 3_500_000,
+      refCommissionSun: 500_000,
+      refProfitRemainderSun: 100_000,
+      profitSun: 1_635_000,
+      providerFeeSun: 1_365_000,
+      orderStatus: 'COMPLETED',
+      receiveAddress: 'TREC111111111111111111111111111111',
+      serial: '3bfa8a51serial',
+      txId: 'txhash1',
+      correlationId: 'corr-1',
+      messageToUpdate: 9001,
+      activationFeeSun: 0,
+      autodelegateSessionId: null,
+      depositAddress: 'TDEP99999999999999999999999999ABCD',
+    };
+
+    const inspFixture = TestBed.createComponent(OrderInspectorPageComponent);
+    inspFixture.detectChanges();
+    inspFixture.componentInstance.query.set('552');
+    inspFixture.componentInstance.runLookup();
+    httpMock.expectOne('/api/dashboard/orders/inspect?q=552').flush([sampleOrder]);
+    inspFixture.detectChanges();
+
+    const inspEl: HTMLElement = inspFixture.nativeElement;
+    expect(inspEl.textContent).toContain('Кошелёк пополнения');
+    expect(inspEl.querySelector('button.nrg-copy-chip[title="TDEP99999999999999999999999999ABCD"]')).toBeTruthy();
+
+    const ordFixture = TestBed.createComponent(OrdersPageComponent);
+    ordFixture.detectChanges();
+    httpMock.expectOne('/api/dashboard/autodelegation/sessions').flush([]);
+    httpMock.expectOne((r) => r.url === '/api/dashboard/orders').flush({
+      page: { items: [sampleOrder], page: 0, size: 25, totalElements: 1, totalPages: 1 },
+      counts: { all: 1, refunded: 0, activeAutoDelegation: 0 },
+    });
+    ordFixture.detectChanges();
+
+    const ordEl: HTMLElement = ordFixture.nativeElement;
+    expect(ordEl.textContent).toContain('Кошелёк пополнения');
+    expect(ordEl.querySelectorAll('button.nrg-copy-chip[title="TDEP99999999999999999999999999ABCD"]').length).toBe(2);
     httpMock.verify();
   });
 });

@@ -274,6 +274,7 @@ public class DashboardAnalyticsRepository {
                     u.telegram_first_name,
                     b.type AS balance_type,
                     b.label AS balance_label,
+                    b.deposit_address,
                     o.tx_amount,
                     o.energy_amount,
                     o.energy_provider,
@@ -321,6 +322,7 @@ public class DashboardAnalyticsRepository {
                     u.telegram_first_name,
                     b.type AS balance_type,
                     b.label AS balance_label,
+                    b.deposit_address,
                     o.tx_amount,
                     o.energy_amount,
                     o.energy_provider,
@@ -386,6 +388,7 @@ public class DashboardAnalyticsRepository {
                          OR LOWER(COALESCE(o.tx_id, '')) LIKE LOWER(:qLike)
                          OR LOWER(COALESCE(o.correlation_id, '')) LIKE LOWER(:qLike)
                          OR LOWER(COALESCE(o.receive_address, '')) LIKE LOWER(:qLike)
+                         OR LOWER(COALESCE(b.deposit_address, '')) LIKE LOWER(:qLike)
                          OR LOWER(COALESCE(u.telegram_username, '')) LIKE LOWER(:qLike)
                          OR LOWER(COALESCE(u.telegram_first_name, '')) LIKE LOWER(:qLike)
                          OR LOWER(COALESCE(b.label, '')) LIKE LOWER(:qLike)
@@ -428,6 +431,7 @@ public class DashboardAnalyticsRepository {
                          OR LOWER(COALESCE(o.tx_id, '')) LIKE LOWER(:qLike)
                          OR LOWER(COALESCE(o.correlation_id, '')) LIKE LOWER(:qLike)
                          OR LOWER(COALESCE(o.receive_address, '')) LIKE LOWER(:qLike)
+                         OR LOWER(COALESCE(b.deposit_address, '')) LIKE LOWER(:qLike)
                          OR LOWER(COALESCE(u.telegram_username, '')) LIKE LOWER(:qLike)
                          OR LOWER(COALESCE(u.telegram_first_name, '')) LIKE LOWER(:qLike)
                          OR LOWER(COALESCE(b.label, '')) LIKE LOWER(:qLike)
@@ -475,6 +479,7 @@ public class DashboardAnalyticsRepository {
                     u.telegram_first_name,
                     b.type AS balance_type,
                     b.label AS balance_label,
+                    b.deposit_address,
                     o.tx_amount,
                     o.energy_amount,
                     o.energy_provider,
@@ -1406,7 +1411,8 @@ public class DashboardAnalyticsRepository {
                 rs.getString("correlation_id"),
                 getNullableLong(rs, "message_to_update"),
                 rs.getLong("activation_fee"),
-                getNullableLong(rs, "autodelegate_session_id")
+                getNullableLong(rs, "autodelegate_session_id"),
+                rs.getString("deposit_address")
         );
     }
 

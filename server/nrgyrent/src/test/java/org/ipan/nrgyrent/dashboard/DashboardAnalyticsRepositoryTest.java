@@ -217,10 +217,12 @@ class DashboardAnalyticsRepositoryTest {
 
         var completed = ordersResp.page().items().stream().filter(o -> o.id() == 552L).findFirst().orElseThrow();
         assertEquals(3_500_000L - 500_000L - 1_365_000L, completed.profitSun());
+        assertEquals("TDEP1", completed.depositAddress());
 
         var inspected = repository.inspectOrder("3bfa8a51serial");
         assertEquals(1, inspected.size());
         assertEquals(552L, inspected.getFirst().id());
+        assertEquals("TDEP1", inspected.getFirst().depositAddress());
 
         var sessions = repository.getActiveAutoDelegationSessions();
         assertEquals(1, sessions.size());
@@ -342,5 +344,6 @@ class DashboardAnalyticsRepositoryTest {
         assertEquals(552L, completedOnly.getFirst().id());
         assertEquals(500_000L, completedOnly.getFirst().refCommissionSun());
         assertEquals(3_500_000L - 500_000L - 1_365_000L, completedOnly.getFirst().profitSun());
+        assertEquals("TDEP1", completedOnly.getFirst().depositAddress());
     }
 }

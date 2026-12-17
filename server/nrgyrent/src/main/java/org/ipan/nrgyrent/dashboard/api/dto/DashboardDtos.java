@@ -78,7 +78,8 @@ public final class DashboardDtos {
             String correlationId,
             Long messageToUpdate,
             long activationFeeSun,
-            Long autodelegateSessionId
+            Long autodelegateSessionId,
+            String depositAddress
     ) {
     }
 

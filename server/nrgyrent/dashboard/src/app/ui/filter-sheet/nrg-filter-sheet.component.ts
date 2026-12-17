@@ -423,7 +423,7 @@ import { NrgButtonComponent } from '../button/nrg-button.component';
       gap: 10px;
     }
 
-    @media (min-width: 440px) {
+    @media (min-width: 520px) {
       .nrg-date-grid {
         grid-template-columns: 1fr 1fr;
       }
@@ -433,6 +433,7 @@ import { NrgButtonComponent } from '../button/nrg-button.component';
       display: flex;
       flex-direction: column;
       gap: 4px;
+      min-width: 0;
     }
 
     .nrg-combobox {
@@ -447,7 +448,7 @@ import { NrgButtonComponent } from '../button/nrg-button.component';
       align-items: center;
       gap: 8px;
       padding: 0 12px;
-      height: 38px;
+      min-height: var(--nrg-input-min-height);
       border-bottom: 1px solid var(--nrg-border);
     }
 
@@ -458,10 +459,11 @@ import { NrgButtonComponent } from '../button/nrg-button.component';
 
     .nrg-combobox__input {
       flex: 1;
+      min-width: 0;
       border: none;
       background: transparent;
       outline: none;
-      font-size: 13px;
+      font-size: var(--nrg-input-font-size);
       color: var(--nrg-on-surface);
     }
 

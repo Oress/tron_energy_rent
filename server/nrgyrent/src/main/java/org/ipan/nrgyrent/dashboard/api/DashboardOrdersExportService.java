@@ -62,6 +62,7 @@ public class DashboardOrdersExportService {
             new ColumnSpec("Активация (TRX)", 16),
             new ColumnSpec("Статус", 14),
             new ColumnSpec("Получатель", 38),
+            new ColumnSpec("Кошелёк пополнения", 38),
             new ColumnSpec("№ Заказа (Serial)", 36),
             new ColumnSpec("Транзакция (TxID)", 40),
             new ColumnSpec("Correlation ID", 36),
@@ -226,11 +227,12 @@ public class DashboardOrdersExportService {
         setTrxCell(row, 15, o.activationFeeSun(), trxStyle);
         setSafeString(row, 16, o.orderStatus(), quotedTextStyle);
         setSafeString(row, 17, o.receiveAddress(), quotedTextStyle);
-        setSafeString(row, 18, o.serial(), quotedTextStyle);
-        setSafeString(row, 19, o.txId(), quotedTextStyle);
-        setSafeString(row, 20, o.correlationId(), quotedTextStyle);
+        setSafeString(row, 18, o.depositAddress(), quotedTextStyle);
+        setSafeString(row, 19, o.serial(), quotedTextStyle);
+        setSafeString(row, 20, o.txId(), quotedTextStyle);
+        setSafeString(row, 21, o.correlationId(), quotedTextStyle);
         if (o.autodelegateSessionId() != null) {
-            row.createCell(21).setCellValue(o.autodelegateSessionId());
+            row.createCell(22).setCellValue(o.autodelegateSessionId());
         }
     }
 
