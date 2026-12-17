@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   computed,
   effect,
   inject,
@@ -9,6 +10,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { Subscription } from 'rxjs';
 import {
   AutoDelegationSession,
   OrderItem,
@@ -18,8 +20,10 @@ import { LocalDatePipe } from '../../core/pipes/local-date.pipe';
 import { TrxPipe } from '../../core/pipes/trx.pipe';
 import { DashboardApiService } from '../../core/services/dashboard-api.service';
 import { FilterStateService } from '../../core/services/filter-state.service';
+import { ToastService } from '../../core/services/toast.service';
 import {
   NrgBadgeComponent,
+  NrgButtonComponent,
   NrgCardComponent,
   NrgCopyChipComponent,
   NrgDataTableComponent,
@@ -41,6 +45,7 @@ type OrdersSubTab = 'all' | 'refunded' | 'autodelegation';
     LocalDatePipe,
     NrgCardComponent,
     NrgBadgeComponent,
+    NrgButtonComponent,
     NrgCopyChipComponent,
     NrgSegmentedTabsComponent,
     NrgDataTableComponent,
@@ -58,17 +63,37 @@ type OrdersSubTab = 'all' | 'refunded' | 'autodelegation';
       />
 
       @if (activeTab() !== 'autodelegation') {
-        <!-- Search & Quick Filter Chips -->
+        <!-- Search, Export & Quick Filter Chips -->
         <div class="ord-controls">
-          <div class="ord-search-wrap">
-            <span class="material-symbols-outlined ord-search-icon">search</span>
-            <input
-              type="text"
-              class="nrg-input ord-search-input"
-              placeholder="Поиск: № itrx.io, tx hash, @ник, имя..."
-              [ngModel]="searchInput()"
-              (ngModelChange)="onSearchChange($event)"
-            />
+          <div class="ord-search-row">
+            <div class="ord-search-wrap">
+              <span class="material-symbols-outlined ord-search-icon">search</span>
+              <input
+                type="search"
+                name="ordersSearch"
+                aria-label="Поиск заказов"
+                autocomplete="off"
+                class="nrg-input ord-search-input"
+                placeholder="Поиск: № itrx.io, tx hash, @ник, имя..."
+                [ngModel]="searchInput()"
+                (ngModelChange)="onSearchChange($event)"
+              />
+            </div>
+
+            <nrg-button
+              variant="secondary"
+              size="md"
+              [loading]="exporting()"
+              [disabled]="exporting()"
+              title="Экспортировать все отфильтрованные заказы в Excel (.xlsx)"
+              ariaLabel="Экспорт заказов в Excel"
+              (clicked)="exportExcel()"
+            >
+              @if (!exporting()) {
+                <span class="material-symbols-outlined ord-export-icon" aria-hidden="true">download</span>
+              }
+              <span><span class="ord-export-label-full">Экспорт в </span>Excel</span>
+            </nrg-button>
           </div>
 
           <div class="ord-chips nrg-no-scrollbar">
@@ -165,7 +190,7 @@ type OrdersSubTab = 'all' | 'refunded' | 'autodelegation';
 
                     <div class="ord-card__tags">
                       <span class="nrg-mono-sm ord-energy-pill">
-                        {{ (o.energyAmount ?? 0).toLocaleString('en-US') }} ⚡ • {{ o.txAmount ?? 1 }} транз.
+                        {{ (o.energyAmount ?? 0).toLocaleString('en-US') }} • {{ o.txAmount ?? 1 }} транз.
                       </span>
                       @if (o.energyProvider) {
                         <nrg-badge tone="primary">{{ o.energyProvider }}</nrg-badge>
@@ -249,7 +274,7 @@ type OrdersSubTab = 'all' | 'refunded' | 'autodelegation';
                           }
                         </td>
                         <td class="nrg-mono-sm">
-                          {{ (o.energyAmount ?? 0).toLocaleString('en-US') }} ⚡ ({{ o.txAmount ?? 1 }})
+                          {{ (o.energyAmount ?? 0).toLocaleString('en-US') }} ({{ o.txAmount ?? 1 }})
                         </td>
                         <td class="nrg-text-secondary">{{ o.tariffLabel || '—' }}</td>
                         <td class="num">{{ o.sunAmount | trx }}</td>
@@ -384,8 +409,30 @@ type OrdersSubTab = 'all' | 'refunded' | 'autodelegation';
       gap: 8px;
     }
 
+    .ord-search-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
     .ord-search-wrap {
       position: relative;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .ord-export-icon {
+      font-size: 16px;
+    }
+
+    .ord-export-label-full {
+      display: none;
+    }
+
+    @media (min-width: 640px) {
+      .ord-export-label-full {
+        display: inline;
+      }
     }
 
     .ord-search-icon {
@@ -586,6 +633,8 @@ type OrdersSubTab = 'all' | 'refunded' | 'autodelegation';
 export class OrdersPageComponent {
   private readonly api = inject(DashboardApiService);
   private readonly router = inject(Router);
+  private readonly toast = inject(ToastService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly filterState = inject(FilterStateService);
 
   readonly activeTab = signal<OrdersSubTab>('all');
@@ -598,11 +647,13 @@ export class OrdersPageComponent {
     return 0;
   });
   readonly loading = signal(true);
+  readonly exporting = signal(false);
   readonly ordersResp = signal<OrdersPageResponse | null>(null);
   readonly sessions = signal<AutoDelegationSession[]>([]);
   readonly sessionsLoading = signal(true);
 
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private exportSub: Subscription | null = null;
 
   readonly tabs = computed<NrgTabItem[]>(() => {
     const counts = this.ordersResp()?.counts;
@@ -618,6 +669,11 @@ export class OrdersPageComponent {
   });
 
   constructor() {
+    this.destroyRef.onDestroy(() => {
+      if (this.debounceTimer) clearTimeout(this.debounceTimer);
+      this.exportSub?.unsubscribe();
+    });
+
     this.loadSessions();
 
     effect(() => {
@@ -690,6 +746,73 @@ export class OrdersPageComponent {
   inspect(order: OrderItem): void {
     const query = order.serial || String(order.id);
     void this.router.navigate(['/orders/inspect'], { queryParams: { q: query } });
+  }
+
+  exportExcel(): void {
+    if (this.exporting()) {
+      return;
+    }
+    const c = this.filterState.criteria();
+    this.exporting.set(true);
+    this.exportSub?.unsubscribe();
+    this.exportSub = this.api
+      .exportOrdersExcel({
+        fromUtc: this.filterState.fromUtc(),
+        toUtc: this.filterState.toUtc(),
+        loginsOrGroups: c.loginsOrGroups,
+        firstName: c.firstName,
+        provider: c.provider,
+        balanceType: c.balanceType,
+        status: this.activeTab() === 'refunded' ? 'REFUNDED' : '',
+        q: this.searchInput().trim(),
+      })
+      .subscribe({
+        next: (response) => {
+          this.exporting.set(false);
+          const blob = response.body;
+          if (!blob) {
+            this.toast.show('Не удалось сформировать файл Excel', 'error', 3000);
+            return;
+          }
+          const filename = this.extractFilename(response.headers.get('Content-Disposition'));
+          this.triggerFileDownload(blob, filename);
+          this.toast.show(`Файл ${filename} загружен`, 'success', 2500);
+        },
+        error: () => {
+          this.exporting.set(false);
+          this.toast.show('Ошибка экспорта заказов в Excel', 'error', 3000);
+        },
+      });
+  }
+
+  triggerFileDownload(blob: Blob, filename: string): void {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  private extractFilename(contentDisposition: string | null): string {
+    if (contentDisposition) {
+      const utf8Match = /filename\*=UTF-8''([^;\n]+)/i.exec(contentDisposition);
+      if (utf8Match?.[1]) {
+        try {
+          return decodeURIComponent(utf8Match[1].trim());
+        } catch {
+          return utf8Match[1].trim();
+        }
+      }
+      const match = /filename="?([^";\n]+)"?/i.exec(contentDisposition);
+      if (match?.[1]) {
+        return match[1].trim();
+      }
+    }
+    return 'orders.xlsx';
   }
 
   formatUser(o: OrderItem): string {

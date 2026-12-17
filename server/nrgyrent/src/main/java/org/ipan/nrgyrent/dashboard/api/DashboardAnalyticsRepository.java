@@ -19,6 +19,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 @Repository
 @Slf4j
@@ -229,6 +230,16 @@ public class DashboardAnalyticsRepository {
         );
     }
 
+    private static final String ORDERS_FROM_CLAUSE = """
+            FROM nrg_orders o
+            JOIN nrg_users u ON o.user_id = u.telegram_id
+            JOIN nrg_balances b ON o.balance_id = b.id
+            LEFT JOIN nrg_tariffs t ON o.tariff_id = t.id
+            """;
+
+    private record OrdersFilterQuery(String whereClause, MapSqlParameterSource params) {
+    }
+
     public OrdersPageResponse getOrders(
             Instant from,
             Instant to,
@@ -244,6 +255,111 @@ public class DashboardAnalyticsRepository {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(Math.max(size, 1), 100);
 
+        OrdersFilterQuery filter = buildOrdersFilter(
+                from, to, loginsOrGroups, firstName, provider, balanceType, status, query
+        );
+        MapSqlParameterSource params = filter.params();
+        String where = filter.whereClause();
+
+        long total = queryLong("SELECT COUNT(*) " + ORDERS_FROM_CLAUSE + where, params);
+
+        params.addValue("limit", safeSize);
+        params.addValue("offset", (long) safePage * safeSize);
+
+        String selectSql = """
+                SELECT
+                    o.id,
+                    o.created_at,
+                    u.telegram_username,
+                    u.telegram_first_name,
+                    b.type AS balance_type,
+                    b.label AS balance_label,
+                    o.tx_amount,
+                    o.energy_amount,
+                    o.energy_provider,
+                    t.label AS tariff_label,
+                    COALESCE(o.sun_amount, 0) AS sun_amount,
+                    COALESCE((SELECT SUM(rc.amount_sun) FROM nrg_referral_commissions rc WHERE rc.order_id = o.id), 0) AS ref_commission_sun,
+                    COALESCE(o.ref_program_profit_remainder, 0) AS ref_profit_remainder,
+                    COALESCE(o.itrx_fee_sun_amount, 0) AS provider_fee_sun,
+                    o.order_status,
+                    o.receive_address,
+                    o.serial,
+                    o.tx_id,
+                    o.correlation_id,
+                    o.message_to_update,
+                    COALESCE(o.activation_fee, 0) AS activation_fee,
+                    o.autodelegate_session_id
+                """ + ORDERS_FROM_CLAUSE + where + " ORDER BY o.id DESC LIMIT :limit OFFSET :offset";
+
+        List<OrderDto> items = jdbc.query(selectSql, params, this::mapOrderRow);
+
+        OrdersCountsDto counts = getOrdersCounts(from, to, loginsOrGroups, firstName, provider, balanceType, query);
+        return new OrdersPageResponse(PageResponse.of(items, safePage, safeSize, total), counts);
+    }
+
+    public void streamOrdersForExport(
+            Instant from,
+            Instant to,
+            List<String> loginsOrGroups,
+            String firstName,
+            String provider,
+            String balanceType,
+            String status,
+            String query,
+            Consumer<OrderDto> rowConsumer
+    ) {
+        OrdersFilterQuery filter = buildOrdersFilter(
+                from, to, loginsOrGroups, firstName, provider, balanceType, status, query
+        );
+
+        String exportSql = """
+                SELECT
+                    o.id,
+                    o.created_at,
+                    u.telegram_username,
+                    u.telegram_first_name,
+                    b.type AS balance_type,
+                    b.label AS balance_label,
+                    o.tx_amount,
+                    o.energy_amount,
+                    o.energy_provider,
+                    t.label AS tariff_label,
+                    COALESCE(o.sun_amount, 0) AS sun_amount,
+                    COALESCE(rc.amount_sun, 0) AS ref_commission_sun,
+                    COALESCE(o.ref_program_profit_remainder, 0) AS ref_profit_remainder,
+                    COALESCE(o.itrx_fee_sun_amount, 0) AS provider_fee_sun,
+                    o.order_status,
+                    o.receive_address,
+                    o.serial,
+                    o.tx_id,
+                    o.correlation_id,
+                    o.message_to_update,
+                    COALESCE(o.activation_fee, 0) AS activation_fee,
+                    o.autodelegate_session_id
+                """ + ORDERS_FROM_CLAUSE + """
+                LEFT JOIN (
+                    SELECT order_id, SUM(amount_sun) AS amount_sun
+                    FROM nrg_referral_commissions
+                    GROUP BY order_id
+                ) rc ON rc.order_id = o.id
+                """ + filter.whereClause() + " ORDER BY o.id DESC";
+
+        jdbc.query(exportSql, filter.params(), rs -> {
+            rowConsumer.accept(mapOrderRow(rs, 0));
+        });
+    }
+
+    private OrdersFilterQuery buildOrdersFilter(
+            Instant from,
+            Instant to,
+            List<String> loginsOrGroups,
+            String firstName,
+            String provider,
+            String balanceType,
+            String status,
+            String query
+    ) {
         MapSqlParameterSource params = new MapSqlParameterSource();
         StringBuilder where = new StringBuilder(" WHERE 1 = 1 ");
         where.append(buildTimestampFilter("o.created_at", toUtcLdt(from), toUtcLdt(to), params));
@@ -279,49 +395,7 @@ public class DashboardAnalyticsRepository {
             params.addValue("qExact", trimmed);
             params.addValue("qLike", "%" + trimmed + "%");
         }
-
-        String fromClause = """
-                FROM nrg_orders o
-                JOIN nrg_users u ON o.user_id = u.telegram_id
-                JOIN nrg_balances b ON o.balance_id = b.id
-                LEFT JOIN nrg_tariffs t ON o.tariff_id = t.id
-                """;
-
-        long total = queryLong("SELECT COUNT(*) " + fromClause + where, params);
-
-        params.addValue("limit", safeSize);
-        params.addValue("offset", (long) safePage * safeSize);
-
-        String selectSql = """
-                SELECT
-                    o.id,
-                    o.created_at,
-                    u.telegram_username,
-                    u.telegram_first_name,
-                    b.type AS balance_type,
-                    b.label AS balance_label,
-                    o.tx_amount,
-                    o.energy_amount,
-                    o.energy_provider,
-                    t.label AS tariff_label,
-                    COALESCE(o.sun_amount, 0) AS sun_amount,
-                    COALESCE((SELECT SUM(rc.amount_sun) FROM nrg_referral_commissions rc WHERE rc.order_id = o.id), 0) AS ref_commission_sun,
-                    COALESCE(o.ref_program_profit_remainder, 0) AS ref_profit_remainder,
-                    COALESCE(o.itrx_fee_sun_amount, 0) AS provider_fee_sun,
-                    o.order_status,
-                    o.receive_address,
-                    o.serial,
-                    o.tx_id,
-                    o.correlation_id,
-                    o.message_to_update,
-                    COALESCE(o.activation_fee, 0) AS activation_fee,
-                    o.autodelegate_session_id
-                """ + fromClause + where + " ORDER BY o.id DESC LIMIT :limit OFFSET :offset";
-
-        List<OrderDto> items = jdbc.query(selectSql, params, this::mapOrderRow);
-
-        OrdersCountsDto counts = getOrdersCounts(from, to, loginsOrGroups, firstName, provider, balanceType, query);
-        return new OrdersPageResponse(PageResponse.of(items, safePage, safeSize, total), counts);
+        return new OrdersFilterQuery(where.toString(), params);
     }
 
     private OrdersCountsDto getOrdersCounts(

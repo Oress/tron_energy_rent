@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
   AmlChecksResponse,
@@ -65,6 +65,17 @@ export class DashboardApiService {
     return this.http.get<OrdersPageResponse>(`${this.base}/orders`, {
       params: this.buildParams(window),
       withCredentials: true,
+    });
+  }
+
+  exportOrdersExcel(window: QueryWindow, tz?: string): Observable<HttpResponse<Blob>> {
+    const resolvedTz = tz || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const params = this.buildParams(window).set('tz', resolvedTz);
+    return this.http.get(`${this.base}/orders/export`, {
+      params,
+      withCredentials: true,
+      responseType: 'blob',
+      observe: 'response',
     });
   }
 

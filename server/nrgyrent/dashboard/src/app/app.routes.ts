@@ -12,7 +12,7 @@ export const routes: Routes = [
   },
   {
     path: '',
-    title: 'NRGYRent Ops',
+    title: 'Flash Tron Rent',
     component: NrgAppShellComponent,
     canActivate: [authGuard],
     children: [

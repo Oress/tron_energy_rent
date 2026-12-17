@@ -7,6 +7,7 @@ import org.apache.commons.codec.digest.HmacAlgorithms;
 import org.apache.commons.codec.digest.HmacUtils;
 import org.ipan.nrgyrent.dashboard.api.DashboardAnalyticsController;
 import org.ipan.nrgyrent.dashboard.api.DashboardAnalyticsRepository;
+import org.ipan.nrgyrent.dashboard.api.DashboardOrdersExportService;
 import org.ipan.nrgyrent.dashboard.api.dto.DashboardDtos.OverviewResponse;
 import org.ipan.nrgyrent.dashboard.auth.DashboardAdminPrincipal;
 import org.ipan.nrgyrent.dashboard.auth.DashboardAuthController;
@@ -37,6 +38,8 @@ import java.util.Optional;
 import java.util.TreeMap;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -51,7 +54,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         ItrxCallbackController.class,
         TrxxCallbackController.class
 })
-@Import({DashboardSecurityConfig.class, DashboardWebMvcConfig.class})
+@Import({DashboardSecurityConfig.class, DashboardWebMvcConfig.class, DashboardOrdersExportService.class})
 @TestPropertySource(properties = {
         "app.itrx.key=test-itrx-key",
         "app.itrx.secret=test-itrx-secret",
@@ -141,6 +144,45 @@ class DashboardSecurityAndCallbacksTest {
                         .cookie(new Cookie(DashboardAuthService.SESSION_COOKIE_NAME, "valid-token")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value("ops_admin"));
+    }
+
+    @Test
+    void ordersExportRequiresAdminAndStreamsValidXlsx() throws Exception {
+        mockMvc.perform(get("/api/dashboard/orders/export"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("UNAUTHORIZED"));
+
+        DashboardAdminPrincipal principal = new DashboardAdminPrincipal(
+                1001L, "ops_admin", "Ops", Instant.now().plusSeconds(3600));
+        when(authService.authenticateToken("valid-token")).thenReturn(Optional.of(principal));
+
+        var mvcResult = mockMvc.perform(get("/api/dashboard/orders/export")
+                        .param("from", "2026-12-01T00:00:00Z")
+                        .param("to", "2026-12-31T23:59:59Z")
+                        .param("status", "REFUNDED")
+                        .param("tz", "UTC")
+                        .cookie(new Cookie(DashboardAuthService.SESSION_COOKIE_NAME, "valid-token")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", containsString(DashboardOrdersExportService.XLSX_CONTENT_TYPE)))
+                .andExpect(header().string("Content-Disposition", containsString("orders_refunded_2026-12-01_2026-12-31.xlsx")))
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andReturn();
+
+        byte[] xlsxBytes = mvcResult.getResponse().getContentAsByteArray();
+        assertTrue(xlsxBytes.length > 100);
+        assertEquals('P', xlsxBytes[0]);
+        assertEquals('K', xlsxBytes[1]);
+        verify(analyticsRepository).streamOrdersForExport(
+                eq(Instant.parse("2026-12-01T00:00:00Z")),
+                eq(Instant.parse("2026-12-31T23:59:59Z")),
+                isNull(),
+                isNull(),
+                isNull(),
+                isNull(),
+                eq("REFUNDED"),
+                isNull(),
+                any()
+        );
     }
 
     @Test

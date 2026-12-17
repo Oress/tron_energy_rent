@@ -116,7 +116,7 @@ import {
             <div class="insp-kpi-box">
               <span class="nrg-label-sm nrg-text-secondary">Энергия</span>
               <span class="nrg-mono-md">
-                {{ (o.energyAmount ?? 0).toLocaleString('en-US') }} <span class="nrg-text-primary">⚡</span>
+                {{ (o.energyAmount ?? 0).toLocaleString('en-US') }}
               </span>
               <span class="nrg-label-sm nrg-text-muted">{{ o.txAmount ?? 1 }} транз.</span>
             </div>

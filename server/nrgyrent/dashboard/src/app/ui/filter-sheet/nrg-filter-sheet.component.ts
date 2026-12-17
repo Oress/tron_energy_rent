@@ -20,6 +20,7 @@ import {
 import { DashboardApiService } from '../../core/services/dashboard-api.service';
 import {
   computePresetRange,
+  DEFAULT_PERIOD_PRESET,
   FilterStateService,
 } from '../../core/services/filter-state.service';
 import { NrgBadgeComponent } from '../badge/nrg-badge.component';
@@ -538,6 +539,8 @@ export class NrgFilterSheetComponent {
     { id: 'yesterday', label: 'Вчера' },
     { id: '7d', label: '7 дней' },
     { id: '30d', label: '30 дней' },
+    { id: 'this_month', label: 'Этот месяц' },
+    { id: 'last_month', label: 'Прошлый месяц' },
     { id: 'all', label: 'Весь период' },
   ];
 
@@ -595,7 +598,7 @@ export class NrgFilterSheetComponent {
   readonly draftActiveCount = computed(() => {
     const c = this.draft();
     let count = 0;
-    if (c.preset !== '30d') count++;
+    if (c.preset !== DEFAULT_PERIOD_PRESET) count++;
     count += c.loginsOrGroups.length;
     if (c.firstName.trim()) count++;
     if (c.balanceType) count++;
@@ -701,11 +704,11 @@ export class NrgFilterSheetComponent {
   }
 
   resetDraft(): void {
-    const range = computePresetRange('30d');
+    const range = computePresetRange(DEFAULT_PERIOD_PRESET);
     this.orderLookup.set('');
     this.onUserQueryChange('');
     this.draft.set({
-      preset: '30d',
+      preset: DEFAULT_PERIOD_PRESET,
       fromLocal: range.fromLocal,
       toLocal: range.toLocal,
       loginsOrGroups: [],

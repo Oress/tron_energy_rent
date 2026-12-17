@@ -7,6 +7,7 @@ import { TrxPipe } from './core/pipes/trx.pipe';
 import { ShortHashPipe } from './core/pipes/short-hash.pipe';
 import { computePresetRange, FilterStateService } from './core/services/filter-state.service';
 import { LoginPageComponent } from './features/login/login.page';
+import { OrdersPageComponent } from './features/orders/orders.page';
 import { OverviewPageComponent } from './features/overview/overview.page';
 import { NrgFilterSheetComponent, NrgSegmentedTabsComponent } from './ui';
 
@@ -44,10 +45,12 @@ describe('NRGYRent Ops Dashboard', () => {
     expect(allRange.toLocal).toBe('');
 
     const service = TestBed.inject(FilterStateService);
-    expect(service.criteria().preset).toBe('30d');
+    expect(service.criteria().preset).toBe('this_month');
+    expect(service.activeFilterCount()).toBe(0);
     service.setProvider('NETTS');
     expect(service.summaryPillLabel()).toContain('NETTS');
     service.reset();
+    expect(service.criteria().preset).toBe('this_month');
     expect(service.criteria().provider).toBe('');
   });
 
@@ -140,4 +143,110 @@ describe('NRGYRent Ops Dashboard', () => {
     expect(fixture.componentInstance.filteredOptions().map((o) => o.value)).toEqual(['Opexyz']);
     httpMock.verify();
   }));
+
+  it('computes this_month and last_month ranges including year rollover and leap February', () => {
+    const dec = new Date(2026, 11, 17, 15, 30, 0);
+    expect(computePresetRange('this_month', dec)).toEqual({
+      fromLocal: '2026-12-01T00:00',
+      toLocal: '2026-12-31T23:59',
+    });
+    expect(computePresetRange('last_month', dec)).toEqual({
+      fromLocal: '2026-11-01T00:00',
+      toLocal: '2026-11-30T23:59',
+    });
+
+    const jan = new Date(2026, 0, 15, 10, 0, 0);
+    expect(computePresetRange('last_month', jan)).toEqual({
+      fromLocal: '2025-12-01T00:00',
+      toLocal: '2025-12-31T23:59',
+    });
+
+    const march31Leap = new Date(2024, 2, 31, 12, 0, 0);
+    expect(computePresetRange('last_month', march31Leap)).toEqual({
+      fromLocal: '2024-02-01T00:00',
+      toLocal: '2024-02-29T23:59',
+    });
+
+    const service = TestBed.inject(FilterStateService);
+    const thisMonth = computePresetRange('this_month', dec);
+    service.apply({
+      ...service.criteria(),
+      preset: 'this_month',
+      fromLocal: thisMonth.fromLocal,
+      toLocal: thisMonth.toLocal,
+    });
+    expect(service.periodLabel()).toBe('Этот месяц');
+    expect(service.summaryPillLabel()).toContain('Этот месяц');
+
+    const lastMonth = computePresetRange('last_month', dec);
+    service.apply({
+      ...service.criteria(),
+      preset: 'last_month',
+      fromLocal: lastMonth.fromLocal,
+      toLocal: lastMonth.toLocal,
+    });
+    expect(service.periodLabel()).toBe('Прошлый месяц');
+    expect(service.summaryPillLabel()).toContain('Прошлый месяц');
+  });
+
+  it('exports filtered orders to Excel with active tab status and server filename', () => {
+    const httpMock = TestBed.inject(HttpTestingController);
+    const filterState = TestBed.inject(FilterStateService);
+    filterState.apply({
+      ...filterState.criteria(),
+      preset: 'this_month',
+      fromLocal: '2026-12-01T00:00',
+      toLocal: '2026-12-31T23:59',
+      loginsOrGroups: ['INEX'],
+      provider: 'NETTS',
+      balanceType: 'GROUP',
+    });
+
+    const fixture = TestBed.createComponent(OrdersPageComponent);
+    const downloadSpy = spyOn(fixture.componentInstance, 'triggerFileDownload');
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/dashboard/autodelegation/sessions').flush([]);
+    httpMock.expectOne((r) => r.url === '/api/dashboard/orders').flush({
+      page: { items: [], page: 0, size: 25, totalElements: 0, totalPages: 0 },
+      counts: { all: 0, refunded: 0, activeAutoDelegation: 0 },
+    });
+
+    fixture.componentInstance.onTabChange('refunded');
+    fixture.componentInstance.searchInput.set('tx123');
+    fixture.detectChanges();
+
+    httpMock.expectOne((r) => r.url === '/api/dashboard/orders').flush({
+      page: { items: [], page: 0, size: 25, totalElements: 0, totalPages: 0 },
+      counts: { all: 0, refunded: 0, activeAutoDelegation: 0 },
+    });
+
+    fixture.componentInstance.exportExcel();
+    expect(fixture.componentInstance.exporting()).toBeTrue();
+
+    const exportReq = httpMock.expectOne((r) => r.url === '/api/dashboard/orders/export');
+    expect(exportReq.request.params.get('status')).toBe('REFUNDED');
+    expect(exportReq.request.params.get('provider')).toBe('NETTS');
+    expect(exportReq.request.params.get('balanceType')).toBe('GROUP');
+    expect(exportReq.request.params.get('loginOrGroup')).toBe('INEX');
+    expect(exportReq.request.params.get('q')).toBe('tx123');
+    expect(exportReq.request.params.has('tz')).toBeTrue();
+    expect(exportReq.request.responseType).toBe('blob');
+
+    const fakeBlob = new Blob(['xlsx'], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    exportReq.flush(fakeBlob, {
+      headers: {
+        'Content-Disposition': 'attachment; filename="orders_refunded_2026-12-01_2026-12-31.xlsx"',
+      },
+    });
+
+    expect(fixture.componentInstance.exporting()).toBeFalse();
+    expect(downloadSpy).toHaveBeenCalledWith(
+      fakeBlob,
+      'orders_refunded_2026-12-01_2026-12-31.xlsx',
+    );
+    httpMock.verify();
+  });
 });

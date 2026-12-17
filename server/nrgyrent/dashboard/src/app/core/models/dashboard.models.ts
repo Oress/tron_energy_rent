@@ -248,7 +248,15 @@ export interface AutoAmlSession {
   lastAmlCheckAt: string | null;
 }
 
-export type PeriodPreset = 'today' | 'yesterday' | '7d' | '30d' | 'all' | 'custom';
+export type PeriodPreset =
+  | 'today'
+  | 'yesterday'
+  | '7d'
+  | '30d'
+  | 'this_month'
+  | 'last_month'
+  | 'all'
+  | 'custom';
 export type BalanceTypeFilter = '' | 'INDIVIDUAL' | 'GROUP';
 export type ProviderFilter = '' | 'NETTS' | 'ITRX' | 'TRXX' | 'CATFEE';
 

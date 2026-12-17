@@ -1,12 +1,16 @@
 package org.ipan.nrgyrent.dashboard.api;
 
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.ipan.nrgyrent.dashboard.api.dto.DashboardDtos.*;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 
@@ -15,6 +19,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class DashboardAnalyticsController {
     private final DashboardAnalyticsRepository analyticsRepository;
+    private final DashboardOrdersExportService ordersExportService;
 
     @GetMapping("/filters/options")
     public List<FilterOptionDto> getFilterOptions(
@@ -46,6 +51,34 @@ public class DashboardAnalyticsController {
             @RequestParam(defaultValue = "25") int size
     ) {
         return analyticsRepository.getOrders(from, to, loginOrGroup, firstName, provider, balanceType, status, q, page, size);
+    }
+
+    @GetMapping("/orders/export")
+    public void exportOrders(
+            @RequestParam(required = false) Instant from,
+            @RequestParam(required = false) Instant to,
+            @RequestParam(required = false) List<String> loginOrGroup,
+            @RequestParam(required = false) String firstName,
+            @RequestParam(required = false) String provider,
+            @RequestParam(required = false) String balanceType,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String q,
+            @RequestParam(defaultValue = "UTC") String tz,
+            HttpServletResponse response
+    ) throws IOException {
+        String filename = ordersExportService.buildFilename(from, to, status, tz);
+        ordersExportService.writeOrdersXlsx(
+                from, to, loginOrGroup, firstName, provider, balanceType, status, q, tz,
+                () -> {
+                    response.setContentType(DashboardOrdersExportService.XLSX_CONTENT_TYPE);
+                    response.setHeader(
+                            HttpHeaders.CONTENT_DISPOSITION,
+                            ContentDisposition.attachment().filename(filename).build().toString()
+                    );
+                    response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+                    return response.getOutputStream();
+                }
+        );
     }
 
     @GetMapping("/orders/inspect")

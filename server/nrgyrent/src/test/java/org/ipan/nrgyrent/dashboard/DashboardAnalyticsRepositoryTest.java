@@ -319,4 +319,28 @@ class DashboardAnalyticsRepositoryTest {
         assertEquals(1, filtered.page().totalElements());
         assertEquals(552L, filtered.page().items().getFirst().id());
     }
+
+    @Test
+    void streamsAllMatchingOrdersForExportInDescendingOrder() {
+        List<Long> allIds = new java.util.ArrayList<>();
+        repository.streamOrdersForExport(null, null, null, null, null, null, null, null, o -> allIds.add(o.id()));
+        assertEquals(List.of(553L, 552L), allIds);
+
+        List<org.ipan.nrgyrent.dashboard.api.dto.DashboardDtos.OrderDto> completedOnly = new java.util.ArrayList<>();
+        repository.streamOrdersForExport(
+                Instant.parse("2026-12-06T10:30:00Z"),
+                Instant.parse("2026-12-06T11:30:00Z"),
+                List.of("@referrer1"),
+                "Alex",
+                "NETTS",
+                "INDIVIDUAL",
+                "COMPLETED",
+                "3bfa8a51",
+                completedOnly::add
+        );
+        assertEquals(1, completedOnly.size());
+        assertEquals(552L, completedOnly.getFirst().id());
+        assertEquals(500_000L, completedOnly.getFirst().refCommissionSun());
+        assertEquals(3_500_000L - 500_000L - 1_365_000L, completedOnly.getFirst().profitSun());
+    }
 }

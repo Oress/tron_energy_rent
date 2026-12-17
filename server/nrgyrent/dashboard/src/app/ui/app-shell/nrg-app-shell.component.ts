@@ -27,7 +27,7 @@ interface NavTab {
                 <span class="nrg-live-dot__core"></span>
               </span>
             </span>
-            <span class="nrg-title-md nrg-brand__name">NRGYRent • Live</span>
+            <span class="nrg-title-md nrg-brand__name">Flash Tron Rent</span>
           </a>
 
           <nav class="nrg-desktop-nav" aria-label="Основная навигация">

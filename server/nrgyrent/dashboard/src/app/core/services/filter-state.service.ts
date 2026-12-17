@@ -28,8 +28,10 @@ export function localInputToUtcIso(localValue: string, endOfMinute = false): str
   return d.toISOString();
 }
 
-export function computePresetRange(preset: PeriodPreset): { fromLocal: string; toLocal: string } {
-  const now = new Date();
+export function computePresetRange(
+  preset: PeriodPreset,
+  now: Date = new Date(),
+): { fromLocal: string; toLocal: string } {
   const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
 
   if (preset === 'all') {
@@ -48,15 +50,27 @@ export function computePresetRange(preset: PeriodPreset): { fromLocal: string; t
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0);
     return { fromLocal: formatLocalDateTimeInput(start), toLocal: formatLocalDateTimeInput(endOfToday) };
   }
+  if (preset === 'this_month') {
+    const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0);
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+    return { fromLocal: formatLocalDateTimeInput(start), toLocal: formatLocalDateTimeInput(end) };
+  }
+  if (preset === 'last_month') {
+    const start = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0);
+    const end = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59);
+    return { fromLocal: formatLocalDateTimeInput(start), toLocal: formatLocalDateTimeInput(end) };
+  }
   // 30d default
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29, 0, 0, 0);
   return { fromLocal: formatLocalDateTimeInput(start), toLocal: formatLocalDateTimeInput(endOfToday) };
 }
 
+export const DEFAULT_PERIOD_PRESET: PeriodPreset = 'this_month';
+
 function createInitialCriteria(): GlobalFilterCriteria {
-  const range = computePresetRange('30d');
+  const range = computePresetRange(DEFAULT_PERIOD_PRESET);
   return {
-    preset: '30d',
+    preset: DEFAULT_PERIOD_PRESET,
     fromLocal: range.fromLocal,
     toLocal: range.toLocal,
     loginsOrGroups: [],
@@ -80,7 +94,7 @@ export class FilterStateService {
   readonly activeFilterCount = computed(() => {
     const c = this._criteria();
     let count = 0;
-    if (c.preset !== '30d') count++;
+    if (c.preset !== DEFAULT_PERIOD_PRESET) count++;
     count += c.loginsOrGroups.length;
     if (c.firstName.trim()) count++;
     if (c.balanceType) count++;
@@ -99,6 +113,10 @@ export class FilterStateService {
         return '7д';
       case '30d':
         return '30д';
+      case 'this_month':
+        return 'Этот месяц';
+      case 'last_month':
+        return 'Прошлый месяц';
       case 'all':
         return 'Весь период';
       case 'custom': {
