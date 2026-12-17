@@ -282,17 +282,63 @@ class UserWalletsHandlerTest {
         List<InlineKeyboardRow> sortRows = sortMarkup.getKeyboard();
         assertEquals(4, sortRows.size());
         // Row 0: no up, has down
+        assertEquals("One", sortRows.get(0).get(0).getText());
         assertEquals(InlineMenuCallbacks.SORT_WALLET_NOOP, sortRows.get(0).get(1).getCallbackData());
         assertEquals(InlineMenuCallbacks.getSortWalletDownCallback(1L), sortRows.get(0).get(2).getCallbackData());
         // Row 1: has up and down
+        assertEquals("Two", sortRows.get(1).get(0).getText());
         assertEquals(InlineMenuCallbacks.getSortWalletUpCallback(2L), sortRows.get(1).get(1).getCallbackData());
         assertEquals(InlineMenuCallbacks.getSortWalletDownCallback(2L), sortRows.get(1).get(2).getCallbackData());
         // Row 2: has up, no down
+        assertEquals("Three", sortRows.get(2).get(0).getText());
         assertEquals(InlineMenuCallbacks.getSortWalletUpCallback(3L), sortRows.get(2).get(1).getCallbackData());
         assertEquals(InlineMenuCallbacks.SORT_WALLET_NOOP, sortRows.get(2).get(2).getCallbackData());
         // Last row: Main menu + Back
         assertEquals(InlineMenuCallbacks.TO_MAIN_MENU, sortRows.get(3).get(0).getCallbackData());
         assertEquals(InlineMenuCallbacks.GO_BACK, sortRows.get(3).get(1).getCallbackData());
+    }
+
+    @Test
+    void sortMenuDisplaysOnlyNameWithMiddleEllipsisWithoutChangingRegularWalletsMenu() throws Exception {
+        var source = new ResourceBundleMessageSource();
+        source.setBasename("messages");
+        source.setDefaultEncoding("UTF-8");
+        var localeProvider = mock(TgUserLocaleProvider.class);
+        when(localeProvider.getUserLocale()).thenReturn(Locale.ENGLISH);
+
+        var walletLabels = new WalletLabels(source, localeProvider);
+        var commonLabels = new CommonLabels(source, localeProvider);
+        var commonViews = new CommonViews(commonLabels);
+        var tgClient = mock(TelegramClient.class);
+        var realViews = new WalletsViews(tgClient, commonViews, walletLabels, commonLabels);
+
+        UserWallet exact12 = wallet(1L, "Bybit Wallet");
+        UserWallet longLatin = wallet(2L, "Very loooooong");
+        UserWallet longCyrillic = wallet(3L, "Основной кошелек 1");
+        UserWallet longWithEmoji = wallet(4L, "💰 Основной кошелек");
+        UserWallet blankLabel = wallet(5L, "   ");
+
+        List<UserWallet> wallets = List.of(exact12, longLatin, longCyrillic, longWithEmoji, blankLabel);
+
+        // Regular wallets menu still shows ****suffix (label)
+        realViews.updMenuToWalletsMenu(wallets, user());
+        ArgumentCaptor<EditMessageText> menuCaptor = ArgumentCaptor.forClass(EditMessageText.class);
+        verify(tgClient).execute(menuCaptor.capture());
+        List<InlineKeyboardRow> menuRows = menuCaptor.getValue().getReplyMarkup().getKeyboard();
+        assertEquals("****gCGXUk (Bybit Wallet)", menuRows.get(1).getFirst().getText());
+        assertEquals("****gCGXUk (Very loooooong)", menuRows.get(2).getFirst().getText());
+
+        // Sort menu shows name only, middle-ellipsized when > 12 code points, falling back to suffix when blank
+        reset(tgClient);
+        realViews.updMenuToSortWalletsMenu(wallets, user());
+        ArgumentCaptor<EditMessageText> sortCaptor = ArgumentCaptor.forClass(EditMessageText.class);
+        verify(tgClient).execute(sortCaptor.capture());
+        List<InlineKeyboardRow> sortRows = sortCaptor.getValue().getReplyMarkup().getKeyboard();
+        assertEquals("Bybit Wallet", sortRows.get(0).get(0).getText());
+        assertEquals("Very loo…ong", sortRows.get(1).get(0).getText());
+        assertEquals("Основной…к 1", sortRows.get(2).get(0).getText());
+        assertEquals("💰 Основн…лек", sortRows.get(3).get(0).getText());
+        assertEquals("****gCGXUk", sortRows.get(4).get(0).getText());
     }
 
     private UserWallet wallet(Long id, String label) {

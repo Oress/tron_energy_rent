@@ -29,6 +29,9 @@ import lombok.extern.slf4j.Slf4j;
 @AllArgsConstructor
 public class WalletsViews {
     public static final String OPEN_WALLET = "/wallet/";
+    private static final int SORT_LABEL_MAX_LEN = 12;
+    private static final int SORT_LABEL_PREFIX_LEN = 8;
+    private static final int SORT_LABEL_SUFFIX_LEN = 3;
 
     private final TelegramClient tgClient;
     private final CommonViews commonViews;
@@ -232,7 +235,7 @@ public class WalletsViews {
             List<InlineKeyboardButton> buttons = new ArrayList<>(3);
             buttons.add(InlineKeyboardButton
                     .builder()
-                    .text(getWalletLabel(wallet))
+                    .text(getSortWalletLabel(wallet))
                     .callbackData(InlineMenuCallbacks.SORT_WALLET_NOOP)
                     .build());
             buttons.add(InlineKeyboardButton
@@ -269,5 +272,22 @@ public class WalletsViews {
 
     private String getWalletLabel(UserWallet wallet) {
         return "%s (%s)".formatted(WalletTools.formatTronAddressSuffixOnly(wallet.getAddress()), wallet.getLabel());
+    }
+
+    private String getSortWalletLabel(UserWallet wallet) {
+        String label = wallet.getLabel();
+        if (label == null || label.isBlank()) {
+            return WalletTools.formatTronAddressSuffixOnly(wallet.getAddress());
+        }
+        String trimmed = label.trim();
+        int codePointCount = trimmed.codePointCount(0, trimmed.length());
+        if (codePointCount <= SORT_LABEL_MAX_LEN) {
+            return trimmed;
+        }
+        int prefixEnd = trimmed.offsetByCodePoints(0, SORT_LABEL_PREFIX_LEN);
+        int suffixStart = trimmed.offsetByCodePoints(0, codePointCount - SORT_LABEL_SUFFIX_LEN);
+        String prefix = trimmed.substring(0, prefixEnd).stripTrailing();
+        String suffix = trimmed.substring(suffixStart).stripLeading();
+        return prefix + "…" + suffix;
     }
 }
