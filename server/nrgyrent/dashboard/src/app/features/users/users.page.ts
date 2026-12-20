@@ -60,42 +60,6 @@ type UsersTab = 'profit' | 'tree' | 'payouts' | 'unassigned';
         (activeChange)="onTabChange($event)"
       />
 
-      <!-- Unassigned Referral Alert Banner (visible on Profit tab if > 0) -->
-      @if (activeTab() === 'profit' && withoutRef().length > 0) {
-        <nrg-card surface="low" tone="alert" padding="md">
-          <div class="usr-alert">
-            <div class="usr-alert__left">
-              <span class="material-symbols-outlined usr-alert__icon">person_alert</span>
-              <div class="usr-alert__text">
-                <p class="nrg-label-md usr-alert__title">
-                  {{ withoutRef().length }} без реф. программы:
-                  <span class="nrg-text-loss">
-                    {{
-                      withoutRef()[0].username
-                        ? '@' + withoutRef()[0].username
-                        : withoutRef()[0].firstName || ('ID ' + withoutRef()[0].telegramId)
-                    }}
-                  </span>
-                </p>
-                <p class="nrg-mono-sm nrg-text-secondary usr-alert__meta">
-                  TG: {{ withoutRef()[0].telegramId }} • bal: {{ withoutRef()[0].balanceId ?? '—' }}
-                  @if (withoutRef()[0].groupBalanceId) {
-                    / grp: {{ withoutRef()[0].groupBalanceId }}
-                  }
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              class="usr-alert__btn nrg-label-sm"
-              (click)="onTabChange('unassigned')"
-            >
-              Показать всех →
-            </button>
-          </div>
-        </nrg-card>
-      }
-
       @if (activeTab() !== 'unassigned') {
         <div class="usr-search-wrap">
           <span class="material-symbols-outlined usr-search-icon">search</span>
@@ -334,7 +298,9 @@ type UsersTab = 'profit' | 'tree' | 'payouts' | 'unassigned';
 
       <!-- TAB 4: USERS WITHOUT REFERRAL PROGRAM -->
       @if (activeTab() === 'unassigned') {
-        @if (withoutRef().length === 0) {
+        @if (loading() && withoutRef().length === 0) {
+          <nrg-skeleton [count]="4" [height]="72" />
+        } @else if (withoutRef().length === 0) {
           <nrg-empty-state
             icon="check_circle"
             title="У всех пользователей назначена реферальная программа"
@@ -374,44 +340,6 @@ type UsersTab = 'profit' | 'tree' | 'payouts' | 'unassigned';
       display: flex;
       flex-direction: column;
       gap: 12px;
-    }
-
-    .usr-alert {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 10px;
-    }
-
-    .usr-alert__left {
-      display: flex;
-      align-items: flex-start;
-      gap: 8px;
-      min-width: 0;
-    }
-
-    .usr-alert__icon {
-      color: var(--nrg-secondary);
-      font-size: 20px;
-      flex-shrink: 0;
-    }
-
-    .usr-alert__text {
-      min-width: 0;
-    }
-
-    .usr-alert__title,
-    .usr-alert__meta {
-      margin: 0;
-    }
-
-    .usr-alert__btn {
-      padding: 6px 10px;
-      border-radius: var(--nrg-radius-md);
-      background: var(--nrg-surface-container);
-      border: 1px solid var(--nrg-border);
-      color: var(--nrg-primary);
     }
 
     .usr-search-wrap {
@@ -597,15 +525,11 @@ export class UsersPageComponent {
       { id: 'profit', label: 'Прибыль', count: c ? c.balances : null },
       { id: 'tree', label: 'Реф. дерево', count: c ? c.referralsTotal : null },
       { id: 'payouts', label: 'Выплаты', count: c ? c.payouts.toLocaleString('en-US') : null },
-      { id: 'unassigned', label: 'Без реф.', count: c ? c.withoutReferral : this.withoutRef().length },
+      { id: 'unassigned', label: 'Без реф.', count: c ? c.withoutReferral : null },
     ];
   });
 
   constructor() {
-    this.api.getUsersWithoutReferral().subscribe({
-      next: (list) => this.withoutRef.set(list),
-    });
-
     effect(() => {
       const fromUtc = this.filterState.fromUtc();
       const toUtc = this.filterState.toUtc();
@@ -622,14 +546,18 @@ export class UsersPageComponent {
       const q = this.debouncedSearch();
       const p = this.page();
 
+      this.loading.set(true);
       if (tab === 'unassigned') {
         this.api.getUsersWithoutReferral().subscribe({
-          next: (list) => this.withoutRef.set(list),
+          next: (list) => {
+            this.withoutRef.set(list);
+            this.loading.set(false);
+          },
+          error: () => this.loading.set(false),
         });
         return;
       }
 
-      this.loading.set(true);
       if (tab === 'profit') {
         this.api
           .getUserProfitability({

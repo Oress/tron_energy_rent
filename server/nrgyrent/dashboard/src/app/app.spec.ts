@@ -10,6 +10,7 @@ import { LoginPageComponent } from './features/login/login.page';
 import { OrderInspectorPageComponent } from './features/order-inspector/order-inspector.page';
 import { OrdersPageComponent } from './features/orders/orders.page';
 import { OverviewPageComponent } from './features/overview/overview.page';
+import { UsersPageComponent } from './features/users/users.page';
 import { NrgFilterSheetComponent, NrgSegmentedTabsComponent } from './ui';
 
 describe('NRGYRent Ops Dashboard', () => {
@@ -303,6 +304,51 @@ describe('NRGYRent Ops Dashboard', () => {
     const ordEl: HTMLElement = ordFixture.nativeElement;
     expect(ordEl.textContent).toContain('Кошелёк пополнения');
     expect(ordEl.querySelectorAll('button.nrg-copy-chip[title="TDEP99999999999999999999999999ABCD"]').length).toBe(2);
+    httpMock.verify();
+  });
+
+  it('does not show the unassigned referral warning banner on Users profit tab and loads unassigned users only on its tab', () => {
+    const httpMock = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(UsersPageComponent);
+    fixture.detectChanges();
+
+    httpMock.expectOne((r) => r.url === '/api/dashboard/users/counts').flush({
+      balances: 10,
+      referrers: 2,
+      referralsTotal: 4,
+      payouts: 3,
+      withoutReferral: 5,
+    });
+    httpMock.expectOne((r) => r.url === '/api/dashboard/users/profitability').flush({
+      items: [],
+      page: 0,
+      size: 25,
+      totalElements: 0,
+      totalPages: 0,
+    });
+    httpMock.expectNone('/api/dashboard/users/without-referral');
+    fixture.detectChanges();
+
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.textContent).not.toContain('без реф. программы');
+    expect(el.textContent).not.toContain('Показать всех');
+    expect(el.querySelector('.usr-alert')).toBeNull();
+
+    fixture.componentInstance.onTabChange('unassigned');
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/dashboard/users/without-referral').flush([
+      {
+        telegramId: 123456,
+        username: 'noref_user',
+        firstName: 'Ivan',
+        balanceId: 42,
+        groupBalanceId: null,
+      },
+    ]);
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('@noref_user');
     httpMock.verify();
   });
 });
