@@ -281,17 +281,26 @@ class UserWalletsHandlerTest {
         InlineKeyboardMarkup sortMarkup = sortCaptor.getValue().getReplyMarkup();
         List<InlineKeyboardRow> sortRows = sortMarkup.getKeyboard();
         assertEquals(4, sortRows.size());
-        // Row 0: no up, has down
-        assertEquals("One", sortRows.get(0).get(0).getText());
+        // Row 0: no up, has down (up, name, down)
+        assertEquals("·", sortRows.get(0).get(0).getText());
+        assertEquals(InlineMenuCallbacks.SORT_WALLET_NOOP, sortRows.get(0).get(0).getCallbackData());
+        assertEquals("One", sortRows.get(0).get(1).getText());
         assertEquals(InlineMenuCallbacks.SORT_WALLET_NOOP, sortRows.get(0).get(1).getCallbackData());
+        assertEquals("⬇️", sortRows.get(0).get(2).getText());
         assertEquals(InlineMenuCallbacks.getSortWalletDownCallback(1L), sortRows.get(0).get(2).getCallbackData());
-        // Row 1: has up and down
-        assertEquals("Two", sortRows.get(1).get(0).getText());
-        assertEquals(InlineMenuCallbacks.getSortWalletUpCallback(2L), sortRows.get(1).get(1).getCallbackData());
+        // Row 1: has up and down (up, name, down)
+        assertEquals("⬆️", sortRows.get(1).get(0).getText());
+        assertEquals(InlineMenuCallbacks.getSortWalletUpCallback(2L), sortRows.get(1).get(0).getCallbackData());
+        assertEquals("Two", sortRows.get(1).get(1).getText());
+        assertEquals(InlineMenuCallbacks.SORT_WALLET_NOOP, sortRows.get(1).get(1).getCallbackData());
+        assertEquals("⬇️", sortRows.get(1).get(2).getText());
         assertEquals(InlineMenuCallbacks.getSortWalletDownCallback(2L), sortRows.get(1).get(2).getCallbackData());
-        // Row 2: has up, no down
-        assertEquals("Three", sortRows.get(2).get(0).getText());
-        assertEquals(InlineMenuCallbacks.getSortWalletUpCallback(3L), sortRows.get(2).get(1).getCallbackData());
+        // Row 2: has up, no down (up, name, down)
+        assertEquals("⬆️", sortRows.get(2).get(0).getText());
+        assertEquals(InlineMenuCallbacks.getSortWalletUpCallback(3L), sortRows.get(2).get(0).getCallbackData());
+        assertEquals("Three", sortRows.get(2).get(1).getText());
+        assertEquals(InlineMenuCallbacks.SORT_WALLET_NOOP, sortRows.get(2).get(1).getCallbackData());
+        assertEquals("·", sortRows.get(2).get(2).getText());
         assertEquals(InlineMenuCallbacks.SORT_WALLET_NOOP, sortRows.get(2).get(2).getCallbackData());
         // Last row: Main menu + Back
         assertEquals(InlineMenuCallbacks.TO_MAIN_MENU, sortRows.get(3).get(0).getCallbackData());
@@ -334,11 +343,11 @@ class UserWalletsHandlerTest {
         ArgumentCaptor<EditMessageText> sortCaptor = ArgumentCaptor.forClass(EditMessageText.class);
         verify(tgClient).execute(sortCaptor.capture());
         List<InlineKeyboardRow> sortRows = sortCaptor.getValue().getReplyMarkup().getKeyboard();
-        assertEquals("Bybit Wallet", sortRows.get(0).get(0).getText());
-        assertEquals("Very loo…ong", sortRows.get(1).get(0).getText());
-        assertEquals("Основной…к 1", sortRows.get(2).get(0).getText());
-        assertEquals("💰 Основн…лек", sortRows.get(3).get(0).getText());
-        assertEquals("****gCGXUk", sortRows.get(4).get(0).getText());
+        assertEquals("Bybit Wallet", sortRows.get(0).get(1).getText());
+        assertEquals("Very loo…ong", sortRows.get(1).get(1).getText());
+        assertEquals("Основной…к 1", sortRows.get(2).get(1).getText());
+        assertEquals("💰 Основн…лек", sortRows.get(3).get(1).getText());
+        assertEquals("****gCGXUk", sortRows.get(4).get(1).getText());
     }
 
     private UserWallet wallet(Long id, String label) {

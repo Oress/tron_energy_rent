@@ -235,15 +235,15 @@ public class WalletsViews {
             List<InlineKeyboardButton> buttons = new ArrayList<>(3);
             buttons.add(InlineKeyboardButton
                     .builder()
-                    .text(getSortWalletLabel(wallet))
-                    .callbackData(InlineMenuCallbacks.SORT_WALLET_NOOP)
-                    .build());
-            buttons.add(InlineKeyboardButton
-                    .builder()
                     .text(i > 0 ? "⬆️" : "·")
                     .callbackData(i > 0
                             ? InlineMenuCallbacks.getSortWalletUpCallback(wallet.getId())
                             : InlineMenuCallbacks.SORT_WALLET_NOOP)
+                    .build());
+            buttons.add(InlineKeyboardButton
+                    .builder()
+                    .text(getSortWalletLabel(wallet))
+                    .callbackData(InlineMenuCallbacks.SORT_WALLET_NOOP)
                     .build());
             buttons.add(InlineKeyboardButton
                     .builder()
