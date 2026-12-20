@@ -1,11 +1,16 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
 @Component({
   selector: 'nrg-data-table',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="nrg-table-wrap">
+    <div
+      class="nrg-table-wrap"
+      tabindex="0"
+      role="region"
+      [attr.aria-label]="ariaLabel()"
+    >
       <ng-content />
     </div>
   `,
@@ -21,6 +26,11 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
       border-radius: var(--nrg-radius-lg);
       border: 1px solid var(--nrg-border);
       background: var(--nrg-surface-low);
+    }
+
+    .nrg-table-wrap:focus-visible {
+      outline: 2px solid var(--nrg-primary);
+      outline-offset: 2px;
     }
 
     :host ::ng-deep table {
@@ -44,6 +54,10 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
       letter-spacing: 0.03em;
       text-transform: uppercase;
       white-space: nowrap;
+    }
+
+    :host ::ng-deep thead th:has(> button) {
+      padding: 0;
     }
 
     :host ::ng-deep tbody td {
@@ -73,4 +87,6 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
     }
   `,
 })
-export class NrgDataTableComponent {}
+export class NrgDataTableComponent {
+  readonly ariaLabel = input<string | null>(null);
+}

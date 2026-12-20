@@ -31,6 +31,8 @@ export interface QueryWindow {
   status?: string;
   exchangeProvider?: string;
   q?: string;
+  sortBy?: string;
+  sortDir?: 'asc' | 'desc';
   page?: number;
   size?: number;
 }
@@ -187,6 +189,8 @@ export class DashboardApiService {
       params = params.set('exchangeProvider', window.exchangeProvider.trim());
     }
     if (window.q?.trim()) params = params.set('q', window.q.trim());
+    if (window.sortBy?.trim()) params = params.set('sortBy', window.sortBy.trim());
+    if (window.sortDir) params = params.set('sortDir', window.sortDir);
     if (window.page !== undefined) params = params.set('page', String(window.page));
     if (window.size !== undefined) params = params.set('size', String(window.size));
     return params;

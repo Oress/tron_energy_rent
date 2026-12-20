@@ -351,4 +351,145 @@ describe('NRGYRent Ops Dashboard', () => {
     expect(el.textContent).toContain('@noref_user');
     httpMock.verify();
   });
+
+  it('supports sorting Users profitability via table headers and sort bar across all fields', () => {
+    const httpMock = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(UsersPageComponent);
+    fixture.detectChanges();
+
+    httpMock.expectOne((r) => r.url === '/api/dashboard/users/counts').flush({
+      balances: 2,
+      referrers: 1,
+      referralsTotal: 1,
+      payouts: 0,
+      withoutReferral: 0,
+    });
+
+    const sampleProfitPage = {
+      items: [
+        {
+          balanceId: 100,
+          joinedAt: '2026-12-01T10:00:00Z',
+          balanceType: 'INDIVIDUAL' as const,
+          loginOrGroup: 'referrer1',
+          username: 'referrer1',
+          firstName: 'Alex',
+          profitSun: 1_635_000,
+          availableBalanceSun: 50_000_000,
+          incomeSun: 3_500_000,
+          providerFeeSun: 1_365_000,
+          refCommissionSun: 500_000,
+          manualChangesSun: 0,
+          referrerUsername: null,
+          tariffLabel: 'Стандартный',
+        },
+        {
+          balanceId: 101,
+          joinedAt: '2026-12-02T10:00:00Z',
+          balanceType: 'GROUP' as const,
+          loginOrGroup: 'INEX',
+          username: null,
+          firstName: null,
+          profitSun: -6_199_000,
+          availableBalanceSun: 20_000_000,
+          incomeSun: 0,
+          providerFeeSun: 0,
+          refCommissionSun: 0,
+          manualChangesSun: -6_199_000,
+          referrerUsername: 'referrer1',
+          tariffLabel: 'Стандартный',
+        },
+      ],
+      page: 0,
+      size: 25,
+      totalElements: 2,
+      totalPages: 1,
+    };
+
+    const initialReq = httpMock.expectOne((r) => r.url === '/api/dashboard/users/profitability');
+    expect(initialReq.request.params.get('sortBy')).toBe('profit');
+    expect(initialReq.request.params.get('sortDir')).toBe('desc');
+    expect(initialReq.request.params.get('page')).toBe('0');
+    initialReq.flush(sampleProfitPage);
+    fixture.detectChanges();
+
+    const el: HTMLElement = fixture.nativeElement;
+    // Only the active column header carries aria-sort
+    const sortedHeaders = el.querySelectorAll('thead th[aria-sort]');
+    expect(sortedHeaders.length).toBe(1);
+    expect(sortedHeaders[0].getAttribute('aria-sort')).toBe('descending');
+    expect(sortedHeaders[0].textContent).toContain('Прибыль');
+
+    // Separate Login/Group and Name columns in desktop table
+    const firstRowCells = el.querySelectorAll('tbody tr:first-child td');
+    expect(firstRowCells[0].textContent?.trim()).toBe('@referrer1');
+    expect(firstRowCells[1].textContent?.trim()).toBe('Alex');
+
+    // Move to page 1, then click Прибыль header to toggle to ascending and reset to page 0
+    fixture.componentInstance.page.set(1);
+    fixture.detectChanges();
+    httpMock.expectOne((r) => r.url === '/api/dashboard/users/profitability').flush({
+      ...sampleProfitPage,
+      page: 1,
+    });
+    fixture.detectChanges();
+
+    const profitBtn = sortedHeaders[0].querySelector('button') as HTMLButtonElement;
+    profitBtn.click();
+    fixture.detectChanges();
+
+    const toggleReq = httpMock.expectOne((r) => r.url === '/api/dashboard/users/profitability');
+    expect(toggleReq.request.params.get('sortBy')).toBe('profit');
+    expect(toggleReq.request.params.get('sortDir')).toBe('asc');
+    expect(toggleReq.request.params.get('page')).toBe('0');
+    toggleReq.flush(sampleProfitPage);
+    fixture.detectChanges();
+
+    expect(el.querySelector('thead th[aria-sort]')?.getAttribute('aria-sort')).toBe('ascending');
+    expect(el.querySelector('[role="status"]')?.textContent).toContain('Прибыль');
+
+    // Select groupName from the sort dropdown and toggle direction
+    fixture.componentInstance.onSortSelect('groupName');
+    fixture.detectChanges();
+    const groupReq = httpMock.expectOne((r) => r.url === '/api/dashboard/users/profitability');
+    expect(groupReq.request.params.get('sortBy')).toBe('groupName');
+    expect(groupReq.request.params.get('sortDir')).toBe('asc');
+    groupReq.flush(sampleProfitPage);
+    fixture.detectChanges();
+
+    // No misleading aria-sort on table headers when sorting by groupName specifically
+    expect(el.querySelectorAll('thead th[aria-sort]').length).toBe(0);
+
+    // Toggle direction button flips asc -> desc
+    const dirBtn = el.querySelector('button.usr-sort-dir-btn') as HTMLButtonElement;
+    dirBtn.click();
+    fixture.detectChanges();
+    const groupDescReq = httpMock.expectOne((r) => r.url === '/api/dashboard/users/profitability');
+    expect(groupDescReq.request.params.get('sortBy')).toBe('groupName');
+    expect(groupDescReq.request.params.get('sortDir')).toBe('desc');
+    groupDescReq.flush(sampleProfitPage);
+    fixture.detectChanges();
+
+    // Verify all requested sort options exist in the sort select
+    const selectOptions = Array.from(el.querySelectorAll<HTMLOptionElement>('#usr-sort-by option')).map(
+      (opt) => opt.value,
+    );
+    for (const required of [
+      'joinedAt',
+      'referrer',
+      'login',
+      'groupName',
+      'name',
+      'profit',
+      'tariff',
+      'availableBalance',
+      'income',
+      'providerFee',
+      'refCommission',
+    ]) {
+      expect(selectOptions).toContain(required);
+    }
+
+    httpMock.verify();
+  });
 });

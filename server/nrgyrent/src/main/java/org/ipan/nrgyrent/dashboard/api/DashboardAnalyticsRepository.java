@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -887,8 +888,24 @@ public class DashboardAnalyticsRepository {
             int page,
             int size
     ) {
+        return getUserProfitability(from, to, loginsOrGroups, firstName, balanceType, query, null, null, page, size);
+    }
+
+    public PageResponse<UserProfitDto> getUserProfitability(
+            Instant from,
+            Instant to,
+            List<String> loginsOrGroups,
+            String firstName,
+            String balanceType,
+            String query,
+            String sortBy,
+            String sortDir,
+            int page,
+            int size
+    ) {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(Math.max(size, 1), 100);
+        String orderBy = resolveUserProfitabilityOrderBy(sortBy, sortDir);
 
         MapSqlParameterSource params = new MapSqlParameterSource();
         LocalDateTime fromUtc = toUtcLdt(from);
@@ -977,8 +994,9 @@ public class DashboardAnalyticsRepository {
                 LEFT JOIN filtered_orders fo ON fo.balance_id = b.id
                 LEFT JOIN filtered_changes fc ON fc.balance_id = b.id
                 LEFT JOIN nrg_tariffs t ON b.tariff_id = t.id
-                """ + outerWhere + """
-                ORDER BY profit_sun DESC, b.id DESC
+                """ + outerWhere
+                + "\n                ORDER BY " + orderBy + "\n"
+                + """
                 LIMIT :limit OFFSET :offset
                 """;
 
@@ -1000,6 +1018,72 @@ public class DashboardAnalyticsRepository {
         ));
 
         return PageResponse.of(items, safePage, safeSize, total);
+    }
+
+    private static String resolveUserProfitabilityOrderBy(String sortBy, String sortDir) {
+        String key = sortBy == null ? "" : sortBy.trim().toLowerCase(Locale.ROOT);
+        String normalizedDir = sortDir == null ? "" : sortDir.trim().toLowerCase(Locale.ROOT);
+        boolean hasExplicitDir = "asc".equals(normalizedDir) || "desc".equals(normalizedDir);
+        boolean isAsc = "asc".equals(normalizedDir);
+
+        return switch (key) {
+            case "joinedat", "joined_at" -> {
+                String dir = hasExplicitDir ? (isAsc ? "ASC" : "DESC") : "DESC";
+                yield "b.created_at " + dir + " NULLS LAST, b.id DESC";
+            }
+            case "referrer", "referral" -> {
+                String dir = hasExplicitDir ? (isAsc ? "ASC" : "DESC") : "ASC";
+                yield "LOWER(NULLIF(TRIM(ref_u.telegram_username), '')) " + dir + " NULLS LAST, profit_sun DESC, b.id DESC";
+            }
+            case "login", "username" -> {
+                String dir = hasExplicitDir ? (isAsc ? "ASC" : "DESC") : "ASC";
+                yield "LOWER(NULLIF(TRIM(u.telegram_username), '')) " + dir + " NULLS LAST, profit_sun DESC, b.id DESC";
+            }
+            case "groupname", "group_name", "group" -> {
+                String dir = hasExplicitDir ? (isAsc ? "ASC" : "DESC") : "ASC";
+                yield "LOWER(NULLIF(TRIM(b.label), '')) " + dir + " NULLS LAST, profit_sun DESC, b.id DESC";
+            }
+            case "loginorgroup", "login_or_group" -> {
+                String dir = hasExplicitDir ? (isAsc ? "ASC" : "DESC") : "ASC";
+                yield "LOWER(NULLIF(TRIM(COALESCE(b.label, u.telegram_username)), '')) " + dir + " NULLS LAST, profit_sun DESC, b.id DESC";
+            }
+            case "name", "firstname", "first_name" -> {
+                String dir = hasExplicitDir ? (isAsc ? "ASC" : "DESC") : "ASC";
+                yield "LOWER(NULLIF(TRIM(u.telegram_first_name), '')) " + dir + " NULLS LAST, profit_sun DESC, b.id DESC";
+            }
+            case "balancetype", "balance_type" -> {
+                String dir = hasExplicitDir ? (isAsc ? "ASC" : "DESC") : "ASC";
+                yield "b.type " + dir + " NULLS LAST, profit_sun DESC, b.id DESC";
+            }
+            case "tariff" -> {
+                String dir = hasExplicitDir ? (isAsc ? "ASC" : "DESC") : "ASC";
+                yield "LOWER(NULLIF(TRIM(t.label), '')) " + dir + " NULLS LAST, profit_sun DESC, b.id DESC";
+            }
+            case "availablebalance", "available_balance", "balance" -> {
+                String dir = hasExplicitDir ? (isAsc ? "ASC" : "DESC") : "DESC";
+                yield "available_balance_sun " + dir + ", b.id DESC";
+            }
+            case "income", "revenue" -> {
+                String dir = hasExplicitDir ? (isAsc ? "ASC" : "DESC") : "DESC";
+                yield "income_sun " + dir + ", b.id DESC";
+            }
+            case "providerfee", "provider_fee", "commission" -> {
+                String dir = hasExplicitDir ? (isAsc ? "ASC" : "DESC") : "DESC";
+                yield "provider_fee_sun " + dir + ", b.id DESC";
+            }
+            case "refcommission", "ref_commission", "referralamount", "referral_amount" -> {
+                String dir = hasExplicitDir ? (isAsc ? "ASC" : "DESC") : "DESC";
+                yield "ref_commission_sun " + dir + ", b.id DESC";
+            }
+            case "manualchanges", "manual_changes" -> {
+                String dir = hasExplicitDir ? (isAsc ? "ASC" : "DESC") : "DESC";
+                yield "manual_changes_sun " + dir + ", b.id DESC";
+            }
+            default -> {
+                String dir = hasExplicitDir ? (isAsc ? "ASC" : "DESC") : "DESC";
+                yield "profit_sun " + dir + ", b.id DESC";
+            }
+        };
     }
 
     public List<ReferralTreeNodeDto> getReferralTree(Instant from, Instant to, String query) {

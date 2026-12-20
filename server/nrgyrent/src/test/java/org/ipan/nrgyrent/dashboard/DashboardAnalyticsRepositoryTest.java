@@ -346,4 +346,101 @@ class DashboardAnalyticsRepositoryTest {
         assertEquals(3_500_000L - 500_000L - 1_365_000L, completedOnly.getFirst().profitSun());
         assertEquals("TDEP1", completedOnly.getFirst().depositAddress());
     }
+
+    @Test
+    void sortsUserProfitabilityByAllSupportedColumns() throws Exception {
+        try (var st = connection.createStatement()) {
+            // Existing balances:
+            //   100: INDIVIDUAL, username='referrer1', firstName='Alex', joined=2026-12-01, tariff='Стандартный',
+            //        sun_balance=50_000_000, income=3_500_000, providerFee=1_365_000, refComm=500_000, manual=0, profit=1_635_000, referrer=NULL
+            //   101: GROUP, label='INEX', joined=2026-12-02, tariff='Стандартный',
+            //        sun_balance=20_000_000, income=0, providerFee=0, refComm=0, manual=-6_199_000, profit=-6_199_000, referrer='referrer1'
+            // Add extra tariffs, referrers, balances, users, and orders so every column has distinct values + NULLs:
+            st.execute("""
+                    INSERT INTO nrg_tariffs VALUES (2, '2.8 / 5.6');
+                    INSERT INTO nrg_tariffs VALUES (3, 'VIP');
+                    INSERT INTO nrg_balances VALUES (102, 'TDEP3', NULL, NULL, 2, 'INDIVIDUAL', 90000000, TRUE, TIMESTAMP '2026-11-15 09:00:00');
+                    INSERT INTO nrg_balances VALUES (103, 'TDEP4', 'AlphaGroup', 501, 3, 'GROUP', 10000000, TRUE, TIMESTAMP '2026-12-10 12:00:00');
+                    INSERT INTO nrg_balance_referral_programs VALUES (501, 102, 10);
+                    UPDATE nrg_users SET telegram_username = 'alphaUser', telegram_first_name = 'Zara' WHERE telegram_id = 2;
+                    INSERT INTO nrg_orders VALUES (560, 2, 102, 2, NULL, 2000000, 9000000, 0, 1, 65000, 'TREC3', 'corr-3', 0, 'NETTS', 'ser-102', 'COMPLETED', 'tx102', 9003, TIMESTAMP '2026-12-07 10:00:00');
+                    INSERT INTO nrg_referral_commissions VALUES (2, 560, 500, 1500000, 'PENDING');
+                    INSERT INTO nrg_orders VALUES (561, 1, 103, 3, NULL, 500000, 5000000, 0, 1, 65000, 'TREC4', 'corr-4', 0, 'NETTS', 'ser-103', 'COMPLETED', 'tx103', 9004, TIMESTAMP '2026-12-08 10:00:00');
+                    INSERT INTO nrg_referral_commissions VALUES (3, 561, 501, 100000, 'PENDING');
+                    """);
+        }
+        // Summary of 4 balances:
+        // 102: IND, login='alphaUser', group=NULL, name='Zara', joined=2026-11-15, tariff='2.8 / 5.6',
+        //      bal=90M, income=9M, fee=2M, refComm=1.5M, manual=0, profit=5.5M, referrer=NULL
+        // 103: GRP, login=NULL, group='AlphaGroup', name=NULL, joined=2026-12-10, tariff='VIP',
+        //      bal=10M, income=5M, fee=0.5M, refComm=0.1M, manual=0, profit=4.4M, referrer='alphaUser'
+        // 100: IND, login='referrer1', group=NULL, name='Alex', joined=2026-12-01, tariff='Стандартный',
+        //      bal=50M, income=3.5M, fee=1.365M, refComm=0.5M, manual=0, profit=1.635M, referrer=NULL
+        // 101: GRP, login=NULL, group='INEX', name=NULL, joined=2026-12-02, tariff='Стандартный',
+        //      bal=20M, income=0, fee=0, refComm=0, manual=-6.199M, profit=-6.199M, referrer='referrer1'
+
+        // Default & profit
+        assertEquals(List.of(102L, 103L, 100L, 101L), sortedBalanceIds(null, null));
+        assertEquals(List.of(101L, 100L, 103L, 102L), sortedBalanceIds("profit", "asc"));
+        assertEquals(List.of(102L, 103L, 100L, 101L), sortedBalanceIds("profit", "desc"));
+
+        // Date joined
+        assertEquals(List.of(102L, 100L, 101L, 103L), sortedBalanceIds("joinedAt", "asc"));
+        assertEquals(List.of(103L, 101L, 100L, 102L), sortedBalanceIds("joinedAt", "desc"));
+
+        // Referral (NULLS LAST in both directions; non-nulls: 103='alphaUser', 101='referrer1')
+        assertEquals(List.of(103L, 101L, 102L, 100L), sortedBalanceIds("referrer", "asc"));
+        assertEquals(List.of(101L, 103L, 102L, 100L), sortedBalanceIds("referrer", "desc"));
+
+        // Login (NULLS LAST in both directions; non-nulls: 102='alphaUser', 100='referrer1')
+        assertEquals(List.of(102L, 100L, 103L, 101L), sortedBalanceIds("login", "asc"));
+        assertEquals(List.of(100L, 102L, 103L, 101L), sortedBalanceIds("login", "desc"));
+
+        // Group name (NULLS LAST in both directions; non-nulls: 103='AlphaGroup', 101='INEX')
+        assertEquals(List.of(103L, 101L, 102L, 100L), sortedBalanceIds("groupName", "asc"));
+        assertEquals(List.of(101L, 103L, 102L, 100L), sortedBalanceIds("groupName", "desc"));
+
+        // Combined loginOrGroup: alphagroup (103), alphauser (102), inex (101), referrer1 (100)
+        assertEquals(List.of(103L, 102L, 101L, 100L), sortedBalanceIds("loginOrGroup", "asc"));
+        assertEquals(List.of(100L, 101L, 102L, 103L), sortedBalanceIds("loginOrGroup", "desc"));
+
+        // Name (NULLS LAST in both directions; non-nulls: 100='Alex', 102='Zara')
+        assertEquals(List.of(100L, 102L, 103L, 101L), sortedBalanceIds("name", "asc"));
+        assertEquals(List.of(102L, 100L, 103L, 101L), sortedBalanceIds("name", "desc"));
+
+        // Tariff ('2.8 / 5.6' < 'vip' < 'стандартный' in Unicode/UTF-8 lowercase)
+        assertEquals(102L, sortedBalanceIds("tariff", "asc").getFirst());
+        assertEquals(102L, sortedBalanceIds("tariff", "desc").getLast());
+
+        // Balance available
+        assertEquals(List.of(103L, 101L, 100L, 102L), sortedBalanceIds("availableBalance", "asc"));
+        assertEquals(List.of(102L, 100L, 101L, 103L), sortedBalanceIds("availableBalance", "desc"));
+
+        // Revenue / income
+        assertEquals(List.of(101L, 100L, 103L, 102L), sortedBalanceIds("income", "asc"));
+        assertEquals(List.of(102L, 103L, 100L, 101L), sortedBalanceIds("income", "desc"));
+
+        // Commission / providerFee
+        assertEquals(List.of(101L, 103L, 100L, 102L), sortedBalanceIds("providerFee", "asc"));
+        assertEquals(List.of(102L, 100L, 103L, 101L), sortedBalanceIds("providerFee", "desc"));
+
+        // Referral commission amount
+        assertEquals(List.of(101L, 103L, 100L, 102L), sortedBalanceIds("refCommission", "asc"));
+        assertEquals(List.of(102L, 100L, 103L, 101L), sortedBalanceIds("refCommission", "desc"));
+
+        // Manual changes & balance type
+        assertEquals(101L, sortedBalanceIds("manualChanges", "asc").getFirst());
+        assertEquals(List.of(103L, 101L, 102L, 100L), sortedBalanceIds("balanceType", "asc"));
+
+        // Invalid sortBy falls back safely to default profit DESC
+        assertEquals(List.of(102L, 103L, 100L, 101L), sortedBalanceIds("1; DROP TABLE nrg_users", "bad"));
+    }
+
+    private List<Long> sortedBalanceIds(String sortBy, String sortDir) {
+        return repository.getUserProfitability(null, null, null, null, null, null, sortBy, sortDir, 0, 25)
+                .items()
+                .stream()
+                .map(org.ipan.nrgyrent.dashboard.api.dto.DashboardDtos.UserProfitDto::balanceId)
+                .toList();
+    }
 }

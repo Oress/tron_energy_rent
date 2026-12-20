@@ -149,6 +149,24 @@ export interface CashflowCounts {
   manualAdjustments: number;
 }
 
+export type SortDirection = 'asc' | 'desc';
+
+export type UserProfitSortField =
+  | 'profit'
+  | 'joinedAt'
+  | 'referrer'
+  | 'login'
+  | 'groupName'
+  | 'loginOrGroup'
+  | 'name'
+  | 'balanceType'
+  | 'tariff'
+  | 'availableBalance'
+  | 'income'
+  | 'providerFee'
+  | 'refCommission'
+  | 'manualChanges';
+
 export interface UserProfitItem {
   balanceId: number;
   joinedAt: string | null;

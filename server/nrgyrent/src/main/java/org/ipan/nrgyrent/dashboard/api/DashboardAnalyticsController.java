@@ -159,10 +159,14 @@ public class DashboardAnalyticsController {
             @RequestParam(required = false) String firstName,
             @RequestParam(required = false) String balanceType,
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(required = false) String sortDir,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size
     ) {
-        return analyticsRepository.getUserProfitability(from, to, loginOrGroup, firstName, balanceType, q, page, size);
+        return analyticsRepository.getUserProfitability(
+                from, to, loginOrGroup, firstName, balanceType, q, sortBy, sortDir, page, size
+        );
     }
 
     @GetMapping("/users/referrals")

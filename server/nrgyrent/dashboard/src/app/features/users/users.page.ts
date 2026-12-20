@@ -12,7 +12,9 @@ import {
   PageResponse,
   ReferralPayoutItem,
   ReferralTreeNode,
+  SortDirection,
   UserProfitItem,
+  UserProfitSortField,
   UsersCounts,
   UserWithoutReferral,
 } from '../../core/models/dashboard.models';
@@ -33,6 +35,50 @@ import {
 } from '../../ui';
 
 type UsersTab = 'profit' | 'tree' | 'payouts' | 'unassigned';
+
+interface ProfitSortOption {
+  value: UserProfitSortField;
+  label: string;
+  defaultDir: SortDirection;
+}
+
+const PROFIT_SORT_OPTIONS: readonly ProfitSortOption[] = [
+  { value: 'profit', label: 'Прибыль', defaultDir: 'desc' },
+  { value: 'joinedAt', label: 'Дата регистрации', defaultDir: 'desc' },
+  { value: 'referrer', label: 'Реферер', defaultDir: 'asc' },
+  { value: 'login', label: 'Логин', defaultDir: 'asc' },
+  { value: 'groupName', label: 'Группа', defaultDir: 'asc' },
+  { value: 'loginOrGroup', label: 'Группа / Логин', defaultDir: 'asc' },
+  { value: 'name', label: 'Имя', defaultDir: 'asc' },
+  { value: 'tariff', label: 'Тариф', defaultDir: 'asc' },
+  { value: 'availableBalance', label: 'Доступно на балансе', defaultDir: 'desc' },
+  { value: 'income', label: 'Доход', defaultDir: 'desc' },
+  { value: 'providerFee', label: 'Комиссия ITRX', defaultDir: 'desc' },
+  { value: 'refCommission', label: 'Реф. отчисления', defaultDir: 'desc' },
+  { value: 'manualChanges', label: 'Ручные изменения', defaultDir: 'desc' },
+  { value: 'balanceType', label: 'Тип баланса', defaultDir: 'asc' },
+];
+
+interface ProfitTableColumn {
+  field: UserProfitSortField;
+  label: string;
+  numeric?: boolean;
+}
+
+const PROFIT_TABLE_COLUMNS: readonly ProfitTableColumn[] = [
+  { field: 'loginOrGroup', label: 'Группа / Логин' },
+  { field: 'name', label: 'Имя' },
+  { field: 'balanceType', label: 'Тип' },
+  { field: 'tariff', label: 'Тариф' },
+  { field: 'joinedAt', label: 'Рег.' },
+  { field: 'profit', label: 'Прибыль', numeric: true },
+  { field: 'availableBalance', label: 'Баланс', numeric: true },
+  { field: 'income', label: 'Доход', numeric: true },
+  { field: 'providerFee', label: 'Комиссия ITRX', numeric: true },
+  { field: 'refCommission', label: 'Реф. отчисл.', numeric: true },
+  { field: 'manualChanges', label: 'Ручные', numeric: true },
+  { field: 'referrer', label: 'Реферер' },
+];
 
 @Component({
   selector: 'nrg-users-page',
@@ -61,17 +107,57 @@ type UsersTab = 'profit' | 'tree' | 'payouts' | 'unassigned';
       />
 
       @if (activeTab() !== 'unassigned') {
-        <div class="usr-search-wrap">
-          <span class="material-symbols-outlined usr-search-icon">search</span>
-          <input
-            type="text"
-            class="nrg-input usr-search-input"
-            placeholder="Поиск по @логину, имени, группе или рефереру..."
-            [ngModel]="searchInput()"
-            (ngModelChange)="onSearchChange($event)"
-          />
+        <div class="usr-controls">
+          <div class="usr-search-wrap">
+            <span class="material-symbols-outlined usr-search-icon" aria-hidden="true">search</span>
+            <input
+              type="search"
+              name="usersSearch"
+              aria-label="Поиск пользователей"
+              autocomplete="off"
+              class="nrg-input usr-search-input"
+              placeholder="Поиск по @логину, имени, группе или рефереру..."
+              [ngModel]="searchInput()"
+              (ngModelChange)="onSearchChange($event)"
+            />
+          </div>
+
+          @if (activeTab() === 'profit') {
+            <div class="usr-sort-bar">
+              <div class="usr-sort-select-wrap">
+                <span class="material-symbols-outlined usr-sort-select-icon" aria-hidden="true">swap_vert</span>
+                <label class="nrg-sr-only" for="usr-sort-by">Сортировка</label>
+                <select
+                  id="usr-sort-by"
+                  name="usersSortBy"
+                  class="nrg-input usr-sort-select"
+                  [ngModel]="sortBy()"
+                  (ngModelChange)="onSortSelect($event)"
+                >
+                  @for (opt of sortOptions; track opt.value) {
+                    <option [value]="opt.value">{{ opt.label }}</option>
+                  }
+                </select>
+              </div>
+
+              <button
+                type="button"
+                class="usr-sort-dir-btn"
+                [attr.aria-label]="sortDir() === 'asc' ? 'Сортировка по возрастанию, переключить на убывание' : 'Сортировка по убыванию, переключить на возрастание'"
+                [title]="sortDir() === 'asc' ? 'По возрастанию' : 'По убыванию'"
+                (click)="toggleSortDir()"
+              >
+                <span class="material-symbols-outlined usr-sort-dir-icon" aria-hidden="true">
+                  {{ sortDir() === 'asc' ? 'arrow_upward' : 'arrow_downward' }}
+                </span>
+                <span class="nrg-label-sm">{{ sortDir() === 'asc' ? 'Возр.' : 'Убыв.' }}</span>
+              </button>
+            </div>
+          }
         </div>
       }
+
+      <div class="nrg-sr-only" role="status" aria-live="polite">{{ sortAnnouncement() }}</div>
 
       <!-- TAB 1: PROFITABILITY -->
       @if (activeTab() === 'profit') {
@@ -82,7 +168,7 @@ type UsersTab = 'profit' | 'tree' | 'payouts' | 'unassigned';
             <nrg-empty-state icon="group" title="Пользователи не найдены" />
           } @else {
             <!-- Mobile Cards -->
-            <div class="nrg-mobile-only usr-cards">
+            <div class="nrg-mobile-only usr-cards" [class.usr-data-loading]="loading()">
               @for (u of pp.items; track u.balanceId) {
                 <nrg-card surface="low" padding="md">
                   <div class="usr-card">
@@ -146,28 +232,54 @@ type UsersTab = 'profit' | 'tree' | 'payouts' | 'unassigned';
             </div>
 
             <!-- Desktop Table -->
-            <div class="nrg-desktop-only">
-              <nrg-data-table>
+            <div class="nrg-desktop-only" [class.usr-data-loading]="loading()">
+              <nrg-data-table ariaLabel="Прибыль по пользователям">
                 <table>
+                  <caption class="nrg-sr-only">Прибыль по пользователям</caption>
                   <thead>
                     <tr>
-                      <th>Группа / Логин</th>
-                      <th>Тип</th>
-                      <th>Тариф</th>
-                      <th>Рег.</th>
-                      <th class="num">Прибыль</th>
-                      <th class="num">Баланс</th>
-                      <th class="num">Доход</th>
-                      <th class="num">Комиссия ITRX</th>
-                      <th class="num">Реф. отчисл.</th>
-                      <th class="num">Ручные</th>
-                      <th>Реферер</th>
+                      @for (col of tableColumns; track col.field) {
+                        <th
+                          scope="col"
+                          [class.num]="col.numeric"
+                          [attr.aria-sort]="columnAriaSort(col.field)"
+                        >
+                          <button
+                            type="button"
+                            class="usr-sort-th-btn"
+                            [class.usr-sort-th-btn--num]="col.numeric"
+                            aria-description="Сортировка"
+                            (click)="onSortColumn(col.field)"
+                          >
+                            <span>{{ col.label }}</span>
+                            <svg
+                              class="usr-sort-chevron"
+                              viewBox="0 0 10 14"
+                              width="10"
+                              height="14"
+                              aria-hidden="true"
+                            >
+                              <path
+                                class="usr-sort-chevron__up"
+                                d="M5 1.5 8.5 5.5h-7L5 1.5Z"
+                                fill="currentColor"
+                              />
+                              <path
+                                class="usr-sort-chevron__down"
+                                d="M5 12.5 1.5 8.5h7L5 12.5Z"
+                                fill="currentColor"
+                              />
+                            </svg>
+                          </button>
+                        </th>
+                      }
                     </tr>
                   </thead>
                   <tbody>
                     @for (u of pp.items; track u.balanceId) {
                       <tr>
-                        <td class="usr-strong">{{ formatProfitName(u) }}</td>
+                        <td class="usr-strong">{{ formatLoginOrGroup(u) }}</td>
+                        <td class="nrg-text-secondary">{{ u.firstName || '—' }}</td>
                         <td>
                           <nrg-badge [tone]="u.balanceType === 'GROUP' ? 'primary' : 'neutral'">
                             {{ u.balanceType === 'GROUP' ? 'Групповой' : 'Личный' }}
@@ -342,8 +454,23 @@ type UsersTab = 'profit' | 'tree' | 'payouts' | 'unassigned';
       gap: 12px;
     }
 
+    .usr-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    @media (min-width: 768px) {
+      .usr-controls {
+        flex-direction: row;
+        align-items: center;
+      }
+    }
+
     .usr-search-wrap {
       position: relative;
+      flex: 1 1 auto;
+      min-width: 0;
     }
 
     .usr-search-icon {
@@ -358,6 +485,152 @@ type UsersTab = 'profit' | 'tree' | 'payouts' | 'unassigned';
 
     .usr-search-input {
       padding-left: 34px;
+    }
+
+    .usr-sort-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .usr-sort-select-wrap {
+      position: relative;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    @media (min-width: 768px) {
+      .usr-sort-select-wrap {
+        flex: 0 0 auto;
+        min-width: 210px;
+      }
+    }
+
+    .usr-sort-select-icon {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 18px;
+      color: var(--nrg-outline);
+      pointer-events: none;
+    }
+
+    .usr-sort-select {
+      padding-left: 34px;
+      padding-right: 28px;
+      cursor: pointer;
+    }
+
+    .usr-sort-dir-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-height: var(--nrg-input-min-height);
+      padding: 0 10px;
+      border-radius: var(--nrg-radius-md);
+      border: 1px solid var(--nrg-border);
+      background: var(--nrg-surface-container);
+      color: var(--nrg-on-surface);
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition:
+        border-color var(--nrg-motion-fast),
+        background-color var(--nrg-motion-fast),
+        color var(--nrg-motion-fast);
+    }
+
+    .usr-sort-dir-btn:hover {
+      background: var(--nrg-surface-high);
+      border-color: var(--nrg-border-strong);
+    }
+
+    .usr-sort-dir-btn:focus-visible {
+      outline: 2px solid var(--nrg-primary);
+      outline-offset: 2px;
+    }
+
+    .usr-sort-dir-icon {
+      font-size: 16px;
+      color: var(--nrg-primary);
+    }
+
+    .usr-data-loading {
+      opacity: 0.65;
+      transition: opacity var(--nrg-motion-fast);
+    }
+
+    .usr-sort-th-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      width: 100%;
+      min-height: 36px;
+      padding: 10px 12px;
+      border: none;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      letter-spacing: inherit;
+      text-transform: inherit;
+      text-align: left;
+      transition:
+        color var(--nrg-motion-fast),
+        background-color var(--nrg-motion-fast);
+    }
+
+    .usr-sort-th-btn--num {
+      justify-content: flex-end;
+      text-align: right;
+    }
+
+    .usr-sort-th-btn:hover {
+      color: var(--nrg-on-surface);
+      background: rgba(38, 42, 51, 0.45);
+    }
+
+    .usr-sort-th-btn:focus-visible {
+      outline: 2px solid var(--nrg-primary);
+      outline-offset: -2px;
+      color: var(--nrg-on-surface);
+    }
+
+    th[aria-sort] .usr-sort-th-btn {
+      color: var(--nrg-primary);
+    }
+
+    .usr-sort-chevron {
+      flex-shrink: 0;
+      color: currentColor;
+    }
+
+    .usr-sort-chevron__up,
+    .usr-sort-chevron__down {
+      opacity: 0.3;
+      transition: opacity var(--nrg-motion-fast);
+    }
+
+    .usr-sort-th-btn:hover .usr-sort-chevron__up,
+    .usr-sort-th-btn:hover .usr-sort-chevron__down {
+      opacity: 0.65;
+    }
+
+    th[aria-sort='ascending'] .usr-sort-chevron__up {
+      opacity: 1;
+    }
+
+    th[aria-sort='ascending'] .usr-sort-chevron__down {
+      opacity: 0.18;
+    }
+
+    th[aria-sort='descending'] .usr-sort-chevron__down {
+      opacity: 1;
+    }
+
+    th[aria-sort='descending'] .usr-sort-chevron__up {
+      opacity: 0.18;
     }
 
     .usr-cards {
@@ -499,14 +772,21 @@ export class UsersPageComponent {
   private readonly api = inject(DashboardApiService);
   readonly filterState = inject(FilterStateService);
   protected readonly String = String;
+  readonly sortOptions = PROFIT_SORT_OPTIONS;
+  readonly tableColumns = PROFIT_TABLE_COLUMNS;
 
   readonly activeTab = signal<UsersTab>('profit');
   readonly searchInput = signal('');
   readonly debouncedSearch = signal('');
+  readonly sortBy = signal<UserProfitSortField>('profit');
+  readonly sortDir = signal<SortDirection>('desc');
+  readonly sortAnnouncement = signal('');
   readonly page = linkedSignal(() => {
     this.filterState.criteria();
     this.activeTab();
     this.debouncedSearch();
+    this.sortBy();
+    this.sortDir();
     return 0;
   });
   readonly loading = signal(true);
@@ -559,6 +839,8 @@ export class UsersPageComponent {
       }
 
       if (tab === 'profit') {
+        const sortBy = this.sortBy();
+        const sortDir = this.sortDir();
         this.api
           .getUserProfitability({
             fromUtc,
@@ -567,6 +849,8 @@ export class UsersPageComponent {
             firstName: c.firstName,
             balanceType: c.balanceType,
             q,
+            sortBy,
+            sortDir,
             page: p,
             size: 25,
           })
@@ -611,11 +895,63 @@ export class UsersPageComponent {
     }, 300);
   }
 
+  onSortSelect(field: string): void {
+    const nextField = field as UserProfitSortField;
+    const option = PROFIT_SORT_OPTIONS.find((o) => o.value === nextField);
+    const nextDir: SortDirection = option?.defaultDir ?? 'desc';
+    this.sortBy.set(nextField);
+    this.sortDir.set(nextDir);
+    this.announceSort(nextField, nextDir);
+  }
+
+  onSortColumn(field: UserProfitSortField): void {
+    if (this.sortBy() === field) {
+      const nextDir: SortDirection = this.sortDir() === 'asc' ? 'desc' : 'asc';
+      this.sortDir.set(nextDir);
+      this.announceSort(field, nextDir);
+      return;
+    }
+    const option = PROFIT_SORT_OPTIONS.find((o) => o.value === field);
+    const nextDir: SortDirection = option?.defaultDir ?? 'asc';
+    this.sortBy.set(field);
+    this.sortDir.set(nextDir);
+    this.announceSort(field, nextDir);
+  }
+
+  toggleSortDir(): void {
+    const nextDir: SortDirection = this.sortDir() === 'asc' ? 'desc' : 'asc';
+    this.sortDir.set(nextDir);
+    this.announceSort(this.sortBy(), nextDir);
+  }
+
+  columnAriaSort(field: UserProfitSortField): 'ascending' | 'descending' | null {
+    if (this.sortBy() !== field) {
+      return null;
+    }
+    return this.sortDir() === 'asc' ? 'ascending' : 'descending';
+  }
+
+  formatLoginOrGroup(u: UserProfitItem): string {
+    if (u.balanceType === 'GROUP') {
+      return u.loginOrGroup;
+    }
+    if (u.username) {
+      return `@${u.username}`;
+    }
+    return u.firstName ? '—' : u.loginOrGroup;
+  }
+
   formatProfitName(u: UserProfitItem): string {
     if (u.balanceType === 'GROUP') {
       return u.loginOrGroup;
     }
     const base = u.username ? `@${u.username}` : u.loginOrGroup;
     return u.firstName && base !== u.firstName ? `${base} (${u.firstName})` : base;
+  }
+
+  private announceSort(field: UserProfitSortField, dir: SortDirection): void {
+    const label = PROFIT_SORT_OPTIONS.find((o) => o.value === field)?.label ?? field;
+    const dirLabel = dir === 'asc' ? 'по возрастанию' : 'по убыванию';
+    this.sortAnnouncement.set(`Сортировка: ${label}, ${dirLabel}`);
   }
 }
