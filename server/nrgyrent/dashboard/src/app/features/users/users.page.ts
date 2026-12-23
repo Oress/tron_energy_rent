@@ -22,6 +22,7 @@ import { LocalDatePipe } from '../../core/pipes/local-date.pipe';
 import { TrxPipe } from '../../core/pipes/trx.pipe';
 import { DashboardApiService } from '../../core/services/dashboard-api.service';
 import { FilterStateService } from '../../core/services/filter-state.service';
+import { SortStateService } from '../../core/services/sort-state.service';
 import {
   NrgBadgeComponent,
   NrgCardComponent,
@@ -58,6 +59,9 @@ const PROFIT_SORT_OPTIONS: readonly ProfitSortOption[] = [
   { value: 'manualChanges', label: 'Ручные изменения', defaultDir: 'desc' },
   { value: 'balanceType', label: 'Тип баланса', defaultDir: 'asc' },
 ];
+
+export const USERS_PROFIT_SORT_KEY = 'users.profit';
+const PROFIT_SORT_FIELDS: readonly UserProfitSortField[] = PROFIT_SORT_OPTIONS.map((o) => o.value);
 
 interface ProfitTableColumn {
   field: UserProfitSortField;
@@ -770,16 +774,24 @@ const PROFIT_TABLE_COLUMNS: readonly ProfitTableColumn[] = [
 })
 export class UsersPageComponent {
   private readonly api = inject(DashboardApiService);
+  private readonly sortStore = inject(SortStateService);
   readonly filterState = inject(FilterStateService);
   protected readonly String = String;
   readonly sortOptions = PROFIT_SORT_OPTIONS;
   readonly tableColumns = PROFIT_TABLE_COLUMNS;
 
+  private readonly sortPreference = this.sortStore.select<UserProfitSortField>({
+    key: USERS_PROFIT_SORT_KEY,
+    defaultSortBy: 'profit',
+    defaultSortDir: 'desc',
+    allowedFields: PROFIT_SORT_FIELDS,
+  });
+
   readonly activeTab = signal<UsersTab>('profit');
   readonly searchInput = signal('');
   readonly debouncedSearch = signal('');
-  readonly sortBy = signal<UserProfitSortField>('profit');
-  readonly sortDir = signal<SortDirection>('desc');
+  readonly sortBy = computed(() => this.sortPreference().sortBy);
+  readonly sortDir = computed(() => this.sortPreference().sortDir);
   readonly sortAnnouncement = signal('');
   readonly page = linkedSignal(() => {
     this.filterState.criteria();
@@ -898,30 +910,32 @@ export class UsersPageComponent {
   onSortSelect(field: string): void {
     const nextField = field as UserProfitSortField;
     const option = PROFIT_SORT_OPTIONS.find((o) => o.value === nextField);
-    const nextDir: SortDirection = option?.defaultDir ?? 'desc';
-    this.sortBy.set(nextField);
-    this.sortDir.set(nextDir);
+    if (!option) {
+      return;
+    }
+    const nextDir: SortDirection = option.defaultDir;
+    this.sortStore.set(USERS_PROFIT_SORT_KEY, nextField, nextDir);
     this.announceSort(nextField, nextDir);
   }
 
   onSortColumn(field: UserProfitSortField): void {
     if (this.sortBy() === field) {
       const nextDir: SortDirection = this.sortDir() === 'asc' ? 'desc' : 'asc';
-      this.sortDir.set(nextDir);
+      this.sortStore.set(USERS_PROFIT_SORT_KEY, field, nextDir);
       this.announceSort(field, nextDir);
       return;
     }
     const option = PROFIT_SORT_OPTIONS.find((o) => o.value === field);
     const nextDir: SortDirection = option?.defaultDir ?? 'asc';
-    this.sortBy.set(field);
-    this.sortDir.set(nextDir);
+    this.sortStore.set(USERS_PROFIT_SORT_KEY, field, nextDir);
     this.announceSort(field, nextDir);
   }
 
   toggleSortDir(): void {
+    const field = this.sortBy();
     const nextDir: SortDirection = this.sortDir() === 'asc' ? 'desc' : 'asc';
-    this.sortDir.set(nextDir);
-    this.announceSort(this.sortBy(), nextDir);
+    this.sortStore.set(USERS_PROFIT_SORT_KEY, field, nextDir);
+    this.announceSort(field, nextDir);
   }
 
   columnAriaSort(field: UserProfitSortField): 'ascending' | 'descending' | null {

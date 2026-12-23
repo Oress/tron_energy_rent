@@ -102,7 +102,7 @@ Derived from Stitch project **`MIGRATED COPY of NRGYRent Ops — Mobile Dashboar
 1. **Design Tokens Only**: Always use `var(--nrg-*)` in component styles; never introduce raw hex colors.
 2. **Reuse `src/app/ui` Primitives**: If you need a new visual primitive used on 2+ screens, add it under `src/app/ui/<name>/`, export it from `src/app/ui/index.ts`, and document it in Section 3 above.
 3. **Mobile-First Responsive**: Every data-heavy view must render clean stacked cards on `< 768px` (`.nrg-mobile-only`) and dense scannable `<nrg-data-table>` views on `>= 768px` (`.nrg-desktop-only`).
-4. **Signals & OnPush**: Use `ChangeDetectionStrategy.OnPush`, `signal()`, `computed()`, `effect()`, and `input()`/`output()`. Keep `FilterStateService` as the single source of truth for global date/user/provider/balance filters.
+4. **Signals & OnPush**: Use `ChangeDetectionStrategy.OnPush`, `signal()`, `computed()`, `effect()`, and `input()`/`output()`. Keep `FilterStateService` as the single source of truth for global date/user/provider/balance filters and `SortStateService` for persisted per-view sortings (both backed by versioned `localStorage` via `BrowserStorageService`).
 5. **Prefix**: All Angular selectors must use the `nrg-` prefix (configured in `angular.json`).
 
 ---

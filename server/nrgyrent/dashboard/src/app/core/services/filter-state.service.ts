@@ -1,10 +1,83 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import {
   BalanceTypeFilter,
   GlobalFilterCriteria,
   PeriodPreset,
   ProviderFilter,
 } from '../models/dashboard.models';
+import { BrowserStorageService } from './browser-storage.service';
+
+export const GLOBAL_FILTER_STORAGE_KEY = 'nrg_dashboard:global_filter:v1';
+
+interface StoredGlobalFilterEnvelope {
+  version: 1;
+  preset: PeriodPreset;
+  fromLocal?: string;
+  toLocal?: string;
+  loginsOrGroups: string[];
+  firstName: string;
+  balanceType: BalanceTypeFilter;
+  provider: ProviderFilter;
+}
+
+const VALID_PERIOD_PRESETS: ReadonlySet<string> = new Set<PeriodPreset>([
+  'today',
+  'yesterday',
+  '7d',
+  '30d',
+  'this_month',
+  'last_month',
+  'all',
+  'custom',
+]);
+
+const VALID_BALANCE_TYPES: ReadonlySet<string> = new Set<BalanceTypeFilter>([
+  '',
+  'INDIVIDUAL',
+  'GROUP',
+]);
+
+const VALID_PROVIDERS: ReadonlySet<string> = new Set<ProviderFilter>([
+  '',
+  'NETTS',
+  'ITRX',
+  'TRXX',
+  'CATFEE',
+]);
+
+const LOCAL_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/;
+const MAX_STORED_LOGINS = 200;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function sanitizeLocalDateTime(value: unknown): { value: string; invalid: boolean } {
+  if (value === undefined || value === null || value === '') {
+    return { value: '', invalid: false };
+  }
+  if (typeof value !== 'string') {
+    return { value: '', invalid: true };
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return { value: '', invalid: false };
+  }
+  if (!LOCAL_DATETIME_RE.test(trimmed) || localInputToUtcIso(trimmed) === null) {
+    return { value: '', invalid: true };
+  }
+  return { value: trimmed, invalid: false };
+}
+
+function isDefaultCriteria(c: GlobalFilterCriteria): boolean {
+  return (
+    c.preset === DEFAULT_PERIOD_PRESET &&
+    c.loginsOrGroups.length === 0 &&
+    c.firstName.trim() === '' &&
+    c.balanceType === '' &&
+    c.provider === ''
+  );
+}
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -67,8 +140,8 @@ export function computePresetRange(
 
 export const DEFAULT_PERIOD_PRESET: PeriodPreset = 'this_month';
 
-function createInitialCriteria(): GlobalFilterCriteria {
-  const range = computePresetRange(DEFAULT_PERIOD_PRESET);
+function createInitialCriteria(now: Date = new Date()): GlobalFilterCriteria {
+  const range = computePresetRange(DEFAULT_PERIOD_PRESET, now);
   return {
     preset: DEFAULT_PERIOD_PRESET,
     fromLocal: range.fromLocal,
@@ -80,9 +153,73 @@ function createInitialCriteria(): GlobalFilterCriteria {
   };
 }
 
+export function parseStoredGlobalFilter(
+  raw: unknown,
+  now: Date = new Date(),
+): GlobalFilterCriteria {
+  if (!isPlainRecord(raw) || raw['version'] !== 1) {
+    return createInitialCriteria(now);
+  }
+
+  let preset: PeriodPreset =
+    typeof raw['preset'] === 'string' && VALID_PERIOD_PRESETS.has(raw['preset'])
+      ? (raw['preset'] as PeriodPreset)
+      : DEFAULT_PERIOD_PRESET;
+
+  let fromLocal: string;
+  let toLocal: string;
+  if (preset === 'custom') {
+    const fromCheck = sanitizeLocalDateTime(raw['fromLocal']);
+    const toCheck = sanitizeLocalDateTime(raw['toLocal']);
+    if ((fromCheck.invalid || toCheck.invalid) && !fromCheck.value && !toCheck.value) {
+      preset = DEFAULT_PERIOD_PRESET;
+      const range = computePresetRange(preset, now);
+      fromLocal = range.fromLocal;
+      toLocal = range.toLocal;
+    } else {
+      fromLocal = fromCheck.value;
+      toLocal = toCheck.value;
+    }
+  } else {
+    const range = computePresetRange(preset, now);
+    fromLocal = range.fromLocal;
+    toLocal = range.toLocal;
+  }
+
+  const rawLogins = Array.isArray(raw['loginsOrGroups']) ? raw['loginsOrGroups'] : [];
+  const loginsOrGroups = Array.from(
+    new Set(
+      rawLogins.filter(
+        (item): item is string => typeof item === 'string' && item.trim().length > 0,
+      ),
+    ),
+  ).slice(0, MAX_STORED_LOGINS);
+
+  const firstName = typeof raw['firstName'] === 'string' ? raw['firstName'] : '';
+  const balanceType: BalanceTypeFilter =
+    typeof raw['balanceType'] === 'string' && VALID_BALANCE_TYPES.has(raw['balanceType'])
+      ? (raw['balanceType'] as BalanceTypeFilter)
+      : '';
+  const provider: ProviderFilter =
+    typeof raw['provider'] === 'string' && VALID_PROVIDERS.has(raw['provider'])
+      ? (raw['provider'] as ProviderFilter)
+      : '';
+
+  return {
+    preset,
+    fromLocal,
+    toLocal,
+    loginsOrGroups,
+    firstName,
+    balanceType,
+    provider,
+  };
+}
+
 @Injectable({ providedIn: 'root' })
 export class FilterStateService {
-  private readonly _criteria = signal<GlobalFilterCriteria>(createInitialCriteria());
+  private readonly storage = inject(BrowserStorageService);
+  private readonly _criteria = signal<GlobalFilterCriteria>(this.loadInitialCriteria());
   private readonly _sheetOpen = signal(false);
 
   readonly criteria = this._criteria.asReadonly();
@@ -157,33 +294,62 @@ export class FilterStateService {
   }
 
   apply(next: GlobalFilterCriteria): void {
-    this._criteria.set({
+    const normalized: GlobalFilterCriteria = {
       ...next,
-      loginsOrGroups: [...next.loginsOrGroups],
-    });
+      loginsOrGroups: Array.from(
+        new Set(next.loginsOrGroups.filter((v) => v.trim().length > 0)),
+      ).slice(0, MAX_STORED_LOGINS),
+    };
+    this.updateAndPersist(normalized);
     this._sheetOpen.set(false);
   }
 
   reset(): void {
     this._criteria.set(createInitialCriteria());
+    this.storage.remove(GLOBAL_FILTER_STORAGE_KEY);
   }
 
   setProvider(provider: ProviderFilter): void {
-    this._criteria.update((curr) => ({ ...curr, provider }));
+    this.updateAndPersist({ ...this._criteria(), provider });
   }
 
   setBalanceType(balanceType: BalanceTypeFilter): void {
-    this._criteria.update((curr) => ({ ...curr, balanceType }));
+    this.updateAndPersist({ ...this._criteria(), balanceType });
   }
 
   filterByUser(loginOrGroup: string): void {
-    this._criteria.update((curr) => ({
-      ...curr,
+    this.updateAndPersist({
+      ...this._criteria(),
       preset: 'all',
       fromLocal: '',
       toLocal: '',
       loginsOrGroups: loginOrGroup ? [loginOrGroup] : [],
       firstName: '',
-    }));
+    });
+  }
+
+  private loadInitialCriteria(): GlobalFilterCriteria {
+    return parseStoredGlobalFilter(this.storage.getJson<unknown>(GLOBAL_FILTER_STORAGE_KEY));
+  }
+
+  private updateAndPersist(next: GlobalFilterCriteria): void {
+    this._criteria.set(next);
+    if (isDefaultCriteria(next)) {
+      this.storage.remove(GLOBAL_FILTER_STORAGE_KEY);
+      return;
+    }
+
+    const payload: StoredGlobalFilterEnvelope = {
+      version: 1,
+      preset: next.preset,
+      ...(next.preset === 'custom'
+        ? { fromLocal: next.fromLocal, toLocal: next.toLocal }
+        : {}),
+      loginsOrGroups: [...next.loginsOrGroups],
+      firstName: next.firstName,
+      balanceType: next.balanceType,
+      provider: next.provider,
+    };
+    this.storage.setJson(GLOBAL_FILTER_STORAGE_KEY, payload);
   }
 }

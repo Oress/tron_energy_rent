@@ -5,20 +5,37 @@ import { provideRouter } from '@angular/router';
 import { App } from './app';
 import { TrxPipe } from './core/pipes/trx.pipe';
 import { ShortHashPipe } from './core/pipes/short-hash.pipe';
-import { computePresetRange, FilterStateService } from './core/services/filter-state.service';
+import { BROWSER_STORAGE } from './core/services/browser-storage.service';
+import {
+  computePresetRange,
+  FilterStateService,
+  GLOBAL_FILTER_STORAGE_KEY,
+  parseStoredGlobalFilter,
+} from './core/services/filter-state.service';
+import { SORTINGS_STORAGE_KEY, SortStateService } from './core/services/sort-state.service';
 import { LoginPageComponent } from './features/login/login.page';
 import { OrderInspectorPageComponent } from './features/order-inspector/order-inspector.page';
 import { OrdersPageComponent } from './features/orders/orders.page';
 import { OverviewPageComponent } from './features/overview/overview.page';
-import { UsersPageComponent } from './features/users/users.page';
+import { USERS_PROFIT_SORT_KEY, UsersPageComponent } from './features/users/users.page';
 import { NrgFilterSheetComponent, NrgSegmentedTabsComponent } from './ui';
 
 describe('NRGYRent Ops Dashboard', () => {
+  const clearPersistedState = () => {
+    window.localStorage.removeItem(GLOBAL_FILTER_STORAGE_KEY);
+    window.localStorage.removeItem(SORTINGS_STORAGE_KEY);
+  };
+
   beforeEach(async () => {
+    clearPersistedState();
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
+  });
+
+  afterEach(() => {
+    clearPersistedState();
   });
 
   it('creates the root app component', () => {
@@ -490,6 +507,292 @@ describe('NRGYRent Ops Dashboard', () => {
       expect(selectOptions).toContain(required);
     }
 
+    httpMock.verify();
+  });
+
+  it('persists global filter criteria across sessions and recomputes relative presets dynamically', () => {
+    const firstSession = TestBed.inject(FilterStateService);
+    firstSession.apply({
+      preset: 'custom',
+      fromLocal: '2026-11-05T00:00',
+      toLocal: '2026-11-12T23:59',
+      loginsOrGroups: ['INEX', 'Opexyz'],
+      firstName: 'Alex',
+      balanceType: 'GROUP',
+      provider: 'NETTS',
+    });
+
+    const storedCustom = window.localStorage.getItem(GLOBAL_FILTER_STORAGE_KEY);
+    expect(storedCustom).toBeTruthy();
+
+    // Simulate a fresh browser session / page reload
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+
+    const restoredCustom = TestBed.inject(FilterStateService);
+    expect(restoredCustom.criteria()).toEqual({
+      preset: 'custom',
+      fromLocal: '2026-11-05T00:00',
+      toLocal: '2026-11-12T23:59',
+      loginsOrGroups: ['INEX', 'Opexyz'],
+      firstName: 'Alex',
+      balanceType: 'GROUP',
+      provider: 'NETTS',
+    });
+
+    // Relative presets omit stale timestamps in storage and recompute for the current date
+    restoredCustom.apply({
+      ...restoredCustom.criteria(),
+      preset: 'today',
+      fromLocal: '2026-12-20T00:00',
+      toLocal: '2026-12-20T23:59',
+    });
+    const storedRelative = JSON.parse(
+      window.localStorage.getItem(GLOBAL_FILTER_STORAGE_KEY) as string,
+    );
+    expect(storedRelative.preset).toBe('today');
+    expect(storedRelative.fromLocal).toBeUndefined();
+    expect(storedRelative.toLocal).toBeUndefined();
+
+    const nextDay = new Date(2026, 11, 25, 10, 0, 0);
+    const hydratedNextDay = parseStoredGlobalFilter(storedRelative, nextDay);
+    expect(hydratedNextDay.preset).toBe('today');
+    expect(hydratedNextDay.fromLocal).toBe('2026-12-25T00:00');
+    expect(hydratedNextDay.toLocal).toBe('2026-12-25T23:59');
+    expect(hydratedNextDay.loginsOrGroups).toEqual(['INEX', 'Opexyz']);
+
+    // Quick mutators persist and reset clears storage
+    restoredCustom.setProvider('ITRX');
+    expect(
+      JSON.parse(window.localStorage.getItem(GLOBAL_FILTER_STORAGE_KEY) as string).provider,
+    ).toBe('ITRX');
+
+    restoredCustom.reset();
+    expect(window.localStorage.getItem(GLOBAL_FILTER_STORAGE_KEY)).toBeNull();
+  });
+
+  it('persists Users sorting across sessions and hydrates on the first API request without double-fetch', () => {
+    const httpMock = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(UsersPageComponent);
+    fixture.detectChanges();
+
+    httpMock.expectOne((r) => r.url === '/api/dashboard/users/counts').flush({
+      balances: 1,
+      referrers: 0,
+      referralsTotal: 0,
+      payouts: 0,
+      withoutReferral: 0,
+    });
+    httpMock.expectOne((r) => r.url === '/api/dashboard/users/profitability').flush({
+      items: [],
+      page: 0,
+      size: 25,
+      totalElements: 0,
+      totalPages: 0,
+    });
+
+    // Change sorting to joinedAt asc
+    fixture.componentInstance.onSortColumn('joinedAt');
+    fixture.detectChanges();
+    httpMock.expectOne((r) => r.url === '/api/dashboard/users/profitability').flush({
+      items: [],
+      page: 0,
+      size: 25,
+      totalElements: 0,
+      totalPages: 0,
+    });
+    fixture.componentInstance.toggleSortDir();
+    fixture.detectChanges();
+    httpMock.expectOne((r) => r.url === '/api/dashboard/users/profitability').flush({
+      items: [],
+      page: 0,
+      size: 25,
+      totalElements: 0,
+      totalPages: 0,
+    });
+    httpMock.verify();
+
+    const storedSort = JSON.parse(window.localStorage.getItem(SORTINGS_STORAGE_KEY) as string);
+    expect(storedSort.entries[USERS_PROFIT_SORT_KEY]).toEqual({
+      sortBy: 'joinedAt',
+      sortDir: 'asc',
+    });
+
+    // Simulate a new browser session / reload
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+
+    const reloadedHttpMock = TestBed.inject(HttpTestingController);
+    const reloadedFixture = TestBed.createComponent(UsersPageComponent);
+    reloadedFixture.detectChanges();
+
+    reloadedHttpMock.expectOne((r) => r.url === '/api/dashboard/users/counts').flush({
+      balances: 1,
+      referrers: 0,
+      referralsTotal: 0,
+      payouts: 0,
+      withoutReferral: 0,
+    });
+    const firstReq = reloadedHttpMock.expectOne(
+      (r) => r.url === '/api/dashboard/users/profitability',
+    );
+    expect(firstReq.request.params.get('sortBy')).toBe('joinedAt');
+    expect(firstReq.request.params.get('sortDir')).toBe('asc');
+    firstReq.flush({
+      items: [],
+      page: 0,
+      size: 25,
+      totalElements: 0,
+      totalPages: 0,
+    });
+    reloadedFixture.detectChanges();
+
+    expect(reloadedFixture.componentInstance.sortBy()).toBe('joinedAt');
+    expect(reloadedFixture.componentInstance.sortDir()).toBe('asc');
+    reloadedHttpMock.verify();
+  });
+
+  it('handles corrupt, invalid, and unavailable browser storage gracefully for filters and sortings', () => {
+    window.localStorage.setItem(GLOBAL_FILTER_STORAGE_KEY, '{corrupt-json');
+    window.localStorage.setItem(
+      SORTINGS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        entries: {
+          [USERS_PROFIT_SORT_KEY]: { sortBy: 'unknownField', sortDir: 'asc' },
+          'orders.list': { sortBy: 'createdAt', sortDir: 'desc' },
+        },
+      }),
+    );
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+
+    const filterState = TestBed.inject(FilterStateService);
+    expect(filterState.criteria().preset).toBe('this_month');
+    expect(filterState.criteria().loginsOrGroups).toEqual([]);
+
+    const sortState = TestBed.inject(SortStateService);
+    // Invalid field for users.profit falls back to default
+    expect(
+      sortState.get({
+        key: USERS_PROFIT_SORT_KEY,
+        defaultSortBy: 'profit',
+        defaultSortDir: 'desc',
+        allowedFields: ['profit', 'joinedAt'] as const,
+      }),
+    ).toEqual({ sortBy: 'profit', sortDir: 'desc' });
+    // Valid entry for another key remains intact
+    expect(
+      sortState.get({
+        key: 'orders.list',
+        defaultSortBy: 'id',
+        defaultSortDir: 'asc',
+        allowedFields: ['id', 'createdAt'] as const,
+      }),
+    ).toEqual({ sortBy: 'createdAt', sortDir: 'desc' });
+
+    // Corrupted custom dates fall back to default preset
+    const sanitized = parseStoredGlobalFilter({
+      version: 1,
+      preset: 'custom',
+      fromLocal: 'not-a-date',
+      toLocal: 'still-bad',
+      loginsOrGroups: ['validUser', 123, '', 'validUser'],
+      firstName: 42,
+      balanceType: 'BOGUS',
+      provider: 'HACK',
+    });
+    expect(sanitized.preset).toBe('this_month');
+    expect(sanitized.loginsOrGroups).toEqual(['validUser']);
+    expect(sanitized.firstName).toBe('');
+    expect(sanitized.balanceType).toBe('');
+    expect(sanitized.provider).toBe('');
+
+    // Throwing Storage (e.g. restricted private browsing / quota exceeded) does not crash
+    const throwingStorage: Storage = {
+      length: 0,
+      clear: () => {
+        throw new Error('blocked');
+      },
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      key: () => null,
+      removeItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('quota');
+      },
+    };
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: BROWSER_STORAGE, useValue: throwingStorage },
+      ],
+    });
+
+    const memFilter = TestBed.inject(FilterStateService);
+    memFilter.setProvider('CATFEE');
+    expect(memFilter.criteria().provider).toBe('CATFEE');
+
+    const memSort = TestBed.inject(SortStateService);
+    memSort.set(USERS_PROFIT_SORT_KEY, 'income', 'asc');
+    expect(
+      memSort.get({
+        key: USERS_PROFIT_SORT_KEY,
+        defaultSortBy: 'profit',
+        defaultSortDir: 'desc',
+        allowedFields: ['profit', 'income'] as const,
+      }),
+    ).toEqual({ sortBy: 'income', sortDir: 'asc' });
+  });
+
+  it('displays restored loginsOrGroups in NrgFilterSheetComponent even if outside initial options list', () => {
+    window.localStorage.setItem(
+      GLOBAL_FILTER_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        preset: 'this_month',
+        loginsOrGroups: ['z_restored_user'],
+        firstName: '',
+        balanceType: '',
+        provider: '',
+      }),
+    );
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+
+    const httpMock = TestBed.inject(HttpTestingController);
+    const filterState = TestBed.inject(FilterStateService);
+    const fixture = TestBed.createComponent(NrgFilterSheetComponent);
+
+    filterState.openSheet();
+    fixture.detectChanges();
+
+    httpMock
+      .expectOne('/api/dashboard/filters/options?limit=500')
+      .flush([{ value: 'INEX', displayName: 'INEX', firstName: null, balanceType: 'GROUP' }]);
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.filteredOptions().map((o) => o.value)).toContain(
+      'z_restored_user',
+    );
+    expect(fixture.componentInstance.isSelected('z_restored_user')).toBeTrue();
     httpMock.verify();
   });
 });

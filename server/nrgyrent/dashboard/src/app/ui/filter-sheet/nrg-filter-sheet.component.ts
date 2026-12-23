@@ -160,7 +160,7 @@ import { NrgButtonComponent } from '../button/nrg-button.component';
                   />
                 </div>
                 <div class="nrg-combobox__list nrg-no-scrollbar">
-                  @for (opt of filteredOptions(); track opt.value + opt.balanceType) {
+                  @for (opt of filteredOptions(); track opt.value + (opt.balanceType ?? 'RESTORED')) {
                     <label class="nrg-combobox__item">
                       <span class="nrg-combobox__left">
                         <input
@@ -172,9 +172,13 @@ import { NrgButtonComponent } from '../button/nrg-button.component';
                         />
                         <span class="nrg-mono-sm nrg-truncate">{{ opt.displayName }}</span>
                       </span>
-                      <nrg-badge [tone]="opt.balanceType === 'GROUP' ? 'success' : 'primary'">
-                        {{ opt.balanceType === 'GROUP' ? 'Групповой' : 'Личный' }}
-                      </nrg-badge>
+                      @if (opt.balanceType) {
+                        <nrg-badge [tone]="opt.balanceType === 'GROUP' ? 'success' : 'primary'">
+                          {{ opt.balanceType === 'GROUP' ? 'Групповой' : 'Личный' }}
+                        </nrg-badge>
+                      } @else {
+                        <nrg-badge tone="neutral">Выбран</nrg-badge>
+                      }
                     </label>
                   } @empty {
                     <div class="nrg-combobox__empty nrg-label-sm nrg-text-muted" role="status" aria-live="polite">
@@ -569,7 +573,10 @@ export class NrgFilterSheetComponent {
   readonly filteredOptions = computed(() => {
     const rawQ = this.userQuery().trim().toLowerCase();
     const q = rawQ.replace(/^@+/, '');
-    const merged = new Map<string, FilterOption>();
+    type FilterSheetOption = Omit<FilterOption, 'balanceType'> & {
+      balanceType: FilterOption['balanceType'] | null;
+    };
+    const merged = new Map<string, FilterSheetOption>();
 
     for (const opt of this.baseOptions()) {
       merged.set(`${opt.value}|${opt.balanceType}`, opt);
@@ -579,10 +586,28 @@ export class NrgFilterSheetComponent {
     }
     if (!q) {
       for (const selectedVal of this.draft().loginsOrGroups) {
-        for (const opt of this.knownOptions.values()) {
+        let foundInMerged = false;
+        for (const opt of merged.values()) {
           if (opt.value === selectedVal) {
-            merged.set(`${opt.value}|${opt.balanceType}`, opt);
+            foundInMerged = true;
+            break;
           }
+        }
+        if (!foundInMerged) {
+          for (const opt of this.knownOptions.values()) {
+            if (opt.value === selectedVal) {
+              merged.set(`${opt.value}|${opt.balanceType}`, opt);
+              foundInMerged = true;
+            }
+          }
+        }
+        if (!foundInMerged) {
+          merged.set(`${selectedVal}|RESTORED`, {
+            value: selectedVal,
+            displayName: selectedVal,
+            firstName: null,
+            balanceType: null,
+          });
         }
       }
       return Array.from(merged.values());
