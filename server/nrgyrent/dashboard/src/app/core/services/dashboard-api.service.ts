@@ -7,6 +7,7 @@ import {
   AutoDelegationSession,
   CashflowCounts,
   DepositItem,
+  DepositRetryOptionsResponse,
   FilterOption,
   ManualAdjustmentItem,
   OrderItem,
@@ -15,6 +16,7 @@ import {
   PageResponse,
   ReferralPayoutItem,
   ReferralTreeNode,
+  RetryDepositResponse,
   UserProfitItem,
   UsersCounts,
   UserWithoutReferral,
@@ -107,6 +109,21 @@ export class DashboardApiService {
       params: this.buildParams(window),
       withCredentials: true,
     });
+  }
+
+  getDepositRetryOptions(): Observable<DepositRetryOptionsResponse> {
+    return this.http.get<DepositRetryOptionsResponse>(
+      `${this.base}/cashflow/deposits/retry-options`,
+      { withCredentials: true },
+    );
+  }
+
+  retryDeposit(depositId: number, provider: string): Observable<RetryDepositResponse> {
+    return this.http.post<RetryDepositResponse>(
+      `${this.base}/cashflow/deposits/${depositId}/retry`,
+      { provider },
+      { withCredentials: true },
+    );
   }
 
   getWithdrawals(window: QueryWindow): Observable<PageResponse<WithdrawalItem>> {

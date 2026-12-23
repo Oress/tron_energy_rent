@@ -130,7 +130,37 @@ public final class DashboardDtos {
             String exchangePayoutAddress,
             String txId,
             String exchangeUsdtTx,
-            String exchangeTrxTx
+            String exchangeTrxTx,
+            boolean retryable,
+            String retryBlockedReason
+    ) {
+    }
+
+    public record DepositRetryProviderOptionDto(
+            String id,
+            String label,
+            boolean configured,
+            String unavailableReason
+    ) {
+    }
+
+    public record DepositRetryOptionsResponse(
+            String defaultProvider,
+            List<DepositRetryProviderOptionDto> providers
+    ) {
+    }
+
+    public record RetryDepositRequest(
+            String provider
+    ) {
+    }
+
+    public record RetryDepositResponse(
+            DepositDto deposit,
+            String previousProvider,
+            String previousStatus,
+            String targetProvider,
+            String message
     ) {
     }
 

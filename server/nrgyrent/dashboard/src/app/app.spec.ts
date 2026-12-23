@@ -1014,6 +1014,8 @@ describe('NRGYRent Ops Dashboard', () => {
           txId: 'tx_dep_main_55555555555555555555',
           exchangeUsdtTx: 'tx_dep_usdt_66666666666666666666',
           exchangeTrxTx: 'tx_dep_trx_777777777777777777777',
+          retryable: false,
+          retryBlockedReason: null,
         },
       ],
       page: 0,
@@ -1177,6 +1179,205 @@ describe('NRGYRent Ops Dashboard', () => {
     ]);
 
     tick(2100);
+    httpMock.verify();
+  }));
+
+  it('allows admins to retry a failed FixedFloat deposit with Bybit from Cashflow and handles conflicts', fakeAsync(() => {
+    const httpMock = TestBed.inject(HttpTestingController);
+    const toast = TestBed.inject(ToastService);
+
+    const failedFfDeposit = {
+      id: 1201,
+      createdAt: '2026-12-23T10:00:00Z',
+      balanceType: 'INDIVIDUAL' as const,
+      balanceLabel: null,
+      username: 'ff_user',
+      firstName: 'Ivan',
+      activationFeeSun: 0,
+      status: 'USDT_EXCHANGE_PREPARATION_FAILED',
+      depositType: 'USDT',
+      amountSun: 0,
+      originalAmountSun: 50_000_000,
+      exchangeProvider: 'FIXEDFLOAT',
+      exchangeOrderId: 'FF-OLD',
+      exchangeSendAmountSun: 50_000_000,
+      usdtToTrxRate: null,
+      walletTo: 'TUSERWALLET11111111111111111111111',
+      walletFrom: 'TSENDER111111111111111111111111111',
+      exchangeDepositAddress: null,
+      exchangePayoutAddress: null,
+      txId: 'tx_ff_failed_1201',
+      exchangeUsdtTx: null,
+      exchangeTrxTx: null,
+      retryable: true,
+      retryBlockedReason: null,
+    };
+
+    const blockedReviewDeposit = {
+      ...failedFfDeposit,
+      id: 1202,
+      status: 'USDT_FF_REVIEW_REQUIRED',
+      exchangeUsdtTx: 'tx_sent_to_ff_1202',
+      retryable: false,
+      retryBlockedReason:
+        'USDT уже отправлены в обменник — автоматический перезапуск заблокирован во избежание двойной отправки',
+    };
+
+    const completedDeposit = {
+      ...failedFfDeposit,
+      id: 1203,
+      status: 'COMPLETED',
+      amountSun: 180_000_000,
+      retryable: false,
+      retryBlockedReason: null,
+    };
+
+    const fixture = TestBed.createComponent(CashflowPageComponent);
+    fixture.detectChanges();
+
+    httpMock.expectOne((r) => r.url === '/api/dashboard/cashflow/counts').flush({
+      deposits: 3,
+      withdrawals: 0,
+      manualAdjustments: 0,
+    });
+    httpMock.expectOne((r) => r.url === '/api/dashboard/cashflow/deposits').flush({
+      items: [failedFfDeposit, blockedReviewDeposit, completedDeposit],
+      page: 0,
+      size: 25,
+      totalElements: 3,
+      totalPages: 1,
+    });
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    // Only the retryable failed deposit renders the retry button
+    const retryButtons = Array.from(el.querySelectorAll<HTMLButtonElement>('.cf-action-row button'));
+    expect(retryButtons.length).toBe(1);
+    // Blocked FF review deposit displays honest blocked reason notice
+    expect(el.textContent).toContain('автоматический перезапуск заблокирован');
+
+    // Open retry dialog -> loads provider options and pre-selects alternative provider BYBIT
+    retryButtons[0].click();
+    fixture.detectChanges();
+
+    const optionsReq = httpMock.expectOne('/api/dashboard/cashflow/deposits/retry-options');
+    optionsReq.flush({
+      defaultProvider: 'FIXEDFLOAT',
+      providers: [
+        { id: 'BYBIT', label: 'Bybit', configured: true, unavailableReason: null },
+        { id: 'FIXEDFLOAT', label: 'FixedFloat (ff.io)', configured: true, unavailableReason: null },
+      ],
+    });
+    fixture.detectChanges();
+
+    const dialog = el.querySelector('dialog.cf-retry-dialog') as HTMLDialogElement;
+    expect(dialog.open).toBeTrue();
+    const bybitRadio = el.querySelector('#cf-retry-provider-BYBIT') as HTMLInputElement;
+    const ffRadio = el.querySelector('#cf-retry-provider-FIXEDFLOAT') as HTMLInputElement;
+    expect(bybitRadio.checked).toBeTrue();
+    expect(ffRadio.checked).toBeFalse();
+
+    // Admin can also switch to FIXEDFLOAT and back to BYBIT
+    ffRadio.click();
+    fixture.detectChanges();
+    expect(ffRadio.checked).toBeTrue();
+    bybitRadio.click();
+    fixture.detectChanges();
+    expect(bybitRadio.checked).toBeTrue();
+
+    // Submit retry with BYBIT
+    const submitBtn = dialog.querySelector('button[type="submit"]') as HTMLButtonElement;
+    expect(submitBtn.textContent).toContain('Запустить через Bybit');
+    submitBtn.click();
+    fixture.detectChanges();
+
+    const retryReq = httpMock.expectOne('/api/dashboard/cashflow/deposits/1201/retry');
+    expect(retryReq.request.method).toBe('POST');
+    expect(retryReq.request.body).toEqual({ provider: 'BYBIT' });
+    retryReq.flush({
+      deposit: {
+        ...failedFfDeposit,
+        status: 'USDT_EXCHANGE_PREPARING',
+        exchangeProvider: 'BYBIT',
+        exchangeOrderId: null,
+        exchangeSendAmountSun: null,
+        retryable: false,
+        retryBlockedReason: null,
+      },
+      previousProvider: 'FIXEDFLOAT',
+      previousStatus: 'USDT_EXCHANGE_PREPARATION_FAILED',
+      targetProvider: 'BYBIT',
+      message: 'Депозит #1201 перезапущен через Bybit',
+    });
+    fixture.detectChanges();
+
+    expect(dialog.open).toBeFalse();
+    expect(fixture.componentInstance.depositsPage()?.items[0].status).toBe(
+      'USDT_EXCHANGE_PREPARING',
+    );
+    expect(fixture.componentInstance.depositsPage()?.items[0].exchangeProvider).toBe('BYBIT');
+    expect(el.querySelectorAll('.cf-action-row button').length).toBe(0);
+    expect(toast.messages().at(-1)).toEqual(
+      jasmine.objectContaining({
+        text: 'Депозит #1201 перезапущен через Bybit',
+        tone: 'success',
+      }),
+    );
+
+    // Follow-up background refresh fires after 4s
+    tick(4000);
+    fixture.detectChanges();
+    httpMock.expectOne((r) => r.url === '/api/dashboard/cashflow/deposits').flush({
+      items: [
+        {
+          ...failedFfDeposit,
+          status: 'USDT_ENERGY_RENTED',
+          exchangeProvider: 'BYBIT',
+          retryable: false,
+          retryBlockedReason: null,
+        },
+        blockedReviewDeposit,
+        completedDeposit,
+      ],
+      page: 0,
+      size: 25,
+      totalElements: 3,
+      totalPages: 1,
+    });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.depositsPage()?.items[0].status).toBe('USDT_ENERGY_RENTED');
+
+    // Conflict (409) stays in dialog with inline error alert and triggers list refresh
+    fixture.componentInstance.openRetryDialog(failedFfDeposit);
+    fixture.detectChanges();
+    httpMock.expectOne('/api/dashboard/cashflow/deposits/retry-options').flush({
+      defaultProvider: 'FIXEDFLOAT',
+      providers: [
+        { id: 'BYBIT', label: 'Bybit', configured: true, unavailableReason: null },
+        { id: 'FIXEDFLOAT', label: 'FixedFloat (ff.io)', configured: true, unavailableReason: null },
+      ],
+    });
+    fixture.detectChanges();
+
+    fixture.componentInstance.onConfirmRetry({ depositId: 1201, provider: 'BYBIT' });
+    const conflictReq = httpMock.expectOne('/api/dashboard/cashflow/deposits/1201/retry');
+    conflictReq.flush(
+      { error: 'STATUS_IN_PROGRESS', message: 'Депозит находится в обработке — перезапуск недоступен' },
+      { status: 409, statusText: 'Conflict' },
+    );
+    fixture.detectChanges();
+
+    expect(dialog.open).toBeTrue();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Депозит находится в обработке');
+    httpMock.expectOne((r) => r.url === '/api/dashboard/cashflow/deposits').flush({
+      items: [completedDeposit],
+      page: 0,
+      size: 25,
+      totalElements: 1,
+      totalPages: 1,
+    });
+
+    tick(3500);
     httpMock.verify();
   }));
 });

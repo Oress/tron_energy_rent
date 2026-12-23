@@ -171,4 +171,48 @@ class UsdtDepositOrchestratorTest {
         assertEquals(DepositStatus.USDT_EXCHANGE_PREPARATION_FAILED, deposit.getStatus());
         verify(messages).sendUsdtExchangePreparationFailedAdmin(123L, deposit, 1, "IllegalArgumentException");
     }
+
+    @Test void manualRetryRunsWithClaimedTargetProvider() {
+        deposit.setStatus(DepositStatus.USDT_EXCHANGE_PREPARING);
+        deposit.setExchangeProvider(UsdtExchangeProvider.BYBIT);
+        when(bybit.prepare(deposit)).thenReturn("bybit-deposit-wallet");
+
+        orchestrator.executeClaimedManualRetryAsync(42L);
+
+        verify(bybit).prepare(deposit);
+        verify(ff, never()).prepare(any());
+        verify(helper).tryActivateWallet(deposit);
+        verify(helper).rentEnergyForUsdtTransfer(deposit, "bybit-deposit-wallet");
+    }
+
+    @Test void manualRetryMarksFailedImmediatelyWhenTopupsDisabledAndIoFails() {
+        config.setEnabled(false);
+        deposit.setStatus(DepositStatus.USDT_EXCHANGE_PREPARING);
+        deposit.setExchangeProvider(UsdtExchangeProvider.FIXEDFLOAT);
+        when(ff.prepare(deposit)).thenThrow(
+                new IllegalStateException("Could not create FixedFloat order", new SocketTimeoutException("timeout")));
+
+        orchestrator.executeClaimedManualRetryAsync(42L);
+
+        assertEquals(DepositStatus.USDT_EXCHANGE_PREPARATION_FAILED, deposit.getStatus());
+        assertNull(deposit.getNextPreparationRetryAt());
+        verify(messages).sendUsdtExchangePreparationFailedAdmin(
+                123L, deposit, 1, "IllegalStateException (SocketTimeoutException)");
+    }
+
+    @Test void manualRetryDispatchRejectionDoesNotLeaveDepositPreparing() {
+        deposit.setStatus(DepositStatus.USDT_EXCHANGE_PREPARING);
+        deposit.setExchangeProvider(UsdtExchangeProvider.BYBIT);
+        var rejectingOrchestrator = new UsdtDepositOrchestrator(
+                helper, deposits, List.of(bybit, ff), config, settings, messages, 123L,
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                task -> { throw new java.util.concurrent.RejectedExecutionException("pool full"); }
+        );
+
+        rejectingOrchestrator.executeClaimedManualRetryAsync(42L);
+
+        assertEquals(DepositStatus.USDT_EXCHANGE_PREPARATION_FAILED, deposit.getStatus());
+        verify(messages).sendUsdtExchangePreparationFailedAdmin(
+                123L, deposit, 1, "RejectedExecutionException");
+    }
 }

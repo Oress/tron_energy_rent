@@ -5,10 +5,17 @@ import com.google.gson.GsonBuilder;
 import jakarta.servlet.http.Cookie;
 import org.apache.commons.codec.digest.HmacAlgorithms;
 import org.apache.commons.codec.digest.HmacUtils;
+import org.ipan.nrgyrent.cron.UsdtDepositRetryClaimService;
 import org.ipan.nrgyrent.dashboard.api.DashboardAnalyticsController;
 import org.ipan.nrgyrent.dashboard.api.DashboardAnalyticsRepository;
+import org.ipan.nrgyrent.dashboard.api.DashboardDepositActionsController;
+import org.ipan.nrgyrent.dashboard.api.DashboardDepositActionsService;
 import org.ipan.nrgyrent.dashboard.api.DashboardOrdersExportService;
+import org.ipan.nrgyrent.dashboard.api.dto.DashboardDtos.DepositDto;
+import org.ipan.nrgyrent.dashboard.api.dto.DashboardDtos.DepositRetryOptionsResponse;
+import org.ipan.nrgyrent.dashboard.api.dto.DashboardDtos.DepositRetryProviderOptionDto;
 import org.ipan.nrgyrent.dashboard.api.dto.DashboardDtos.OverviewResponse;
+import org.ipan.nrgyrent.dashboard.api.dto.DashboardDtos.RetryDepositResponse;
 import org.ipan.nrgyrent.dashboard.auth.DashboardAdminPrincipal;
 import org.ipan.nrgyrent.dashboard.auth.DashboardAuthController;
 import org.ipan.nrgyrent.dashboard.auth.DashboardAuthService;
@@ -50,6 +57,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(controllers = {
         DashboardAuthController.class,
         DashboardAnalyticsController.class,
+        DashboardDepositActionsController.class,
         DashboardSpaController.class,
         ItrxCallbackController.class,
         TrxxCallbackController.class
@@ -72,6 +80,9 @@ class DashboardSecurityAndCallbacksTest {
 
     @MockitoBean
     private DashboardAnalyticsRepository analyticsRepository;
+
+    @MockitoBean
+    private DashboardDepositActionsService depositActionsService;
 
     @MockitoBean
     private ItrxService itrxService;
@@ -247,5 +258,81 @@ class DashboardSecurityAndCallbacksTest {
                 .andExpect(header().string("Set-Cookie", containsString("Max-Age=0")));
 
         verify(authService).logout("old-token");
+    }
+
+    @Test
+    void depositRetryEndpointsRequireAdminAndReturnProperStatuses() throws Exception {
+        mockMvc.perform(get("/api/dashboard/cashflow/deposits/retry-options"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/dashboard/cashflow/deposits/42/retry")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"provider\":\"BYBIT\"}"))
+                .andExpect(status().isUnauthorized());
+
+        DashboardAdminPrincipal principal = new DashboardAdminPrincipal(
+                1001L, "ops_admin", "Ops", Instant.now().plusSeconds(3600));
+        when(authService.authenticateToken("valid-token")).thenReturn(Optional.of(principal));
+
+        when(depositActionsService.getRetryOptions()).thenReturn(new DepositRetryOptionsResponse(
+                "FIXEDFLOAT",
+                List.of(
+                        new DepositRetryProviderOptionDto("BYBIT", "Bybit", true, null),
+                        new DepositRetryProviderOptionDto("FIXEDFLOAT", "FixedFloat (ff.io)", true, null)
+                )
+        ));
+
+        mockMvc.perform(get("/api/dashboard/cashflow/deposits/retry-options")
+                        .cookie(new Cookie(DashboardAuthService.SESSION_COOKIE_NAME, "valid-token")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaultProvider").value("FIXEDFLOAT"))
+                .andExpect(jsonPath("$.providers[0].id").value("BYBIT"))
+                .andExpect(jsonPath("$.providers[1].id").value("FIXEDFLOAT"));
+
+        DepositDto updatedDto = new DepositDto(
+                42L, Instant.parse("2026-12-23T10:00:00Z"), "INDIVIDUAL", null, "alice", "Alice",
+                0L, "USDT_EXCHANGE_PREPARING", "USDT", 0L, 50_000_000L, "BYBIT", null, null, null,
+                "TTO", "TFROM", null, null, "deptx", null, null, false, null
+        );
+        when(depositActionsService.retryDeposit(eq(42L), eq("BYBIT"), eq(principal))).thenReturn(
+                new RetryDepositResponse(updatedDto, "FIXEDFLOAT", "USDT_EXCHANGE_PREPARATION_FAILED", "BYBIT",
+                        "Депозит #42 перезапущен через Bybit")
+        );
+
+        mockMvc.perform(post("/api/dashboard/cashflow/deposits/42/retry")
+                        .cookie(new Cookie(DashboardAuthService.SESSION_COOKIE_NAME, "valid-token"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"provider\":\"BYBIT\"}"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.targetProvider").value("BYBIT"))
+                .andExpect(jsonPath("$.deposit.status").value("USDT_EXCHANGE_PREPARING"))
+                .andExpect(jsonPath("$.deposit.retryable").value(false));
+
+        when(depositActionsService.retryDeposit(eq(42L), eq("UNKNOWN"), eq(principal)))
+                .thenThrow(new DashboardDepositActionsService.InvalidProviderException("Неизвестный провайдер обмена: UNKNOWN"));
+        mockMvc.perform(post("/api/dashboard/cashflow/deposits/42/retry")
+                        .cookie(new Cookie(DashboardAuthService.SESSION_COOKIE_NAME, "valid-token"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"provider\":\"UNKNOWN\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("INVALID_PROVIDER"));
+
+        when(depositActionsService.retryDeposit(eq(999L), eq("BYBIT"), eq(principal)))
+                .thenThrow(new UsdtDepositRetryClaimService.DepositNotFoundException(999L));
+        mockMvc.perform(post("/api/dashboard/cashflow/deposits/999/retry")
+                        .cookie(new Cookie(DashboardAuthService.SESSION_COOKIE_NAME, "valid-token"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"provider\":\"BYBIT\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("DEPOSIT_NOT_FOUND"));
+
+        when(depositActionsService.retryDeposit(eq(43L), eq("BYBIT"), eq(principal)))
+                .thenThrow(new UsdtDepositRetryClaimService.DepositRetryRejectedException("FUNDS_ALREADY_SENT", "USDT уже отправлены"));
+        mockMvc.perform(post("/api/dashboard/cashflow/deposits/43/retry")
+                        .cookie(new Cookie(DashboardAuthService.SESSION_COOKIE_NAME, "valid-token"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"provider\":\"BYBIT\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("FUNDS_ALREADY_SENT"));
     }
 }

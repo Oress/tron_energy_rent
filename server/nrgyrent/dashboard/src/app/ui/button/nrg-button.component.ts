@@ -8,6 +8,7 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
     <button
       [type]="type()"
       [disabled]="disabled() || loading()"
+      [attr.autofocus]="autofocus() ? '' : null"
       [attr.aria-label]="ariaLabel() || null"
       [attr.title]="title() || null"
       class="nrg-btn"
@@ -149,6 +150,7 @@ export class NrgButtonComponent {
   readonly disabled = input(false);
   readonly loading = input(false);
   readonly block = input(false);
+  readonly autofocus = input(false);
   readonly ariaLabel = input<string | null>(null);
   readonly title = input<string | null>(null);
   readonly clicked = output<MouseEvent>();

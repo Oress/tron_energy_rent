@@ -60,6 +60,12 @@ class FixedFloatPersistenceTest {
         verify(messages).sendFixedFloatReviewNotification(eq(second), any());
         assertNotNull(notificationReceipts.findById(new FixedFloatReviewNotification.Id(id, 99L)).orElseThrow().getSentAt());
         assertNotNull(notificationReceipts.findById(new FixedFloatReviewNotification.Id(id, 100L)).orElseThrow().getSentAt());
+
+        notificationReceipts.deleteByIdDepositId(id);
+        em.flush();
+        em.clear();
+        assertTrue(notificationReceipts.findById(new FixedFloatReviewNotification.Id(id, 99L)).isEmpty());
+        assertTrue(notificationReceipts.findById(new FixedFloatReviewNotification.Id(id, 100L)).isEmpty());
     }
 
     @Test void settlementPersistsOnceAndIncrementsBalanceVersion() {

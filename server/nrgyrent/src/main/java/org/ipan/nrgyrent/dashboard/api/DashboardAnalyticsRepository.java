@@ -1,6 +1,7 @@
 package org.ipan.nrgyrent.dashboard.api;
 
 import lombok.extern.slf4j.Slf4j;
+import org.ipan.nrgyrent.cron.UsdtDepositRetryPolicy;
 import org.ipan.nrgyrent.dashboard.api.dto.DashboardDtos.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -20,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 @Repository
@@ -554,6 +556,59 @@ public class DashboardAnalyticsRepository {
         ));
     }
 
+    private static final String DEPOSIT_SELECT_CLAUSE = """
+            SELECT
+                d.id,
+                d.timestamp,
+                b.type AS balance_type,
+                b.label AS balance_label,
+                u.telegram_username,
+                u.telegram_first_name,
+                COALESCE(d.activation_fee_sun, 0) AS activation_fee_sun,
+                d.status,
+                d.type AS deposit_type,
+                COALESCE(d.amount, 0) AS amount_sun,
+                d.amount AS raw_amount_sun,
+                d.original_amount,
+                COALESCE(
+                    d.exchange_provider,
+                    CASE WHEN d.bybit_order_id IS NOT NULL OR d.bybit_usdt_tx IS NOT NULL THEN 'BYBIT' ELSE NULL END
+                ) AS exchange_provider,
+                COALESCE(d.exchange_order_id, d.bybit_order_id) AS exchange_order_id,
+                d.exchange_send_amount,
+                d.usdt_to_trx_rate,
+                d.wallet_to,
+                d.wallet_from,
+                d.exchange_deposit_address,
+                d.exchange_payout_address,
+                d.tx_id,
+                COALESCE(d.exchange_usdt_tx, d.bybit_usdt_tx) AS exchange_usdt_tx,
+                d.exchange_trx_tx,
+                d.exchange_usdt_tx AS raw_exchange_usdt_tx,
+                d.bybit_usdt_tx,
+                d.bybit_transfer_id,
+                d.bybit_order_id
+            """;
+
+    private static final String DEPOSIT_FROM_CLAUSE = """
+            FROM nrg_deposit_transactions d
+            JOIN nrg_balances b ON d.wallet_to = b.deposit_address
+            LEFT JOIN nrg_users u ON b.id = u.balance_id
+            """;
+
+    public Optional<DepositDto> findDepositById(Long depositId) {
+        if (depositId == null) {
+            return Optional.empty();
+        }
+        MapSqlParameterSource params = new MapSqlParameterSource("id", depositId);
+        List<DepositDto> rows = jdbc.query(
+                DEPOSIT_SELECT_CLAUSE + DEPOSIT_FROM_CLAUSE + " WHERE d.id = :id LIMIT 1",
+                params,
+                this::mapDepositRow
+        );
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
+    }
+
     public PageResponse<DepositDto> getDeposits(
             Instant from,
             Instant to,
@@ -607,75 +662,68 @@ public class DashboardAnalyticsRepository {
             params.addValue("qLike", "%" + trimmed + "%");
         }
 
-        String fromClause = """
-                FROM nrg_deposit_transactions d
-                JOIN nrg_balances b ON d.wallet_to = b.deposit_address
-                LEFT JOIN nrg_users u ON b.id = u.balance_id
-                """;
-
-        long total = queryLong("SELECT COUNT(*) " + fromClause + where, params);
+        long total = queryLong("SELECT COUNT(*) " + DEPOSIT_FROM_CLAUSE + where, params);
 
         params.addValue("limit", safeSize);
         params.addValue("offset", (long) safePage * safeSize);
 
-        String sql = """
-                SELECT
-                    d.id,
-                    d.timestamp,
-                    b.type AS balance_type,
-                    b.label AS balance_label,
-                    u.telegram_username,
-                    u.telegram_first_name,
-                    COALESCE(d.activation_fee_sun, 0) AS activation_fee_sun,
-                    d.status,
-                    d.type AS deposit_type,
-                    COALESCE(d.amount, 0) AS amount_sun,
-                    d.original_amount,
-                    COALESCE(
-                        d.exchange_provider,
-                        CASE WHEN d.bybit_order_id IS NOT NULL OR d.bybit_usdt_tx IS NOT NULL THEN 'BYBIT' ELSE NULL END
-                    ) AS exchange_provider,
-                    COALESCE(d.exchange_order_id, d.bybit_order_id) AS exchange_order_id,
-                    d.exchange_send_amount,
-                    d.usdt_to_trx_rate,
-                    d.wallet_to,
-                    d.wallet_from,
-                    d.exchange_deposit_address,
-                    d.exchange_payout_address,
-                    d.tx_id,
-                    COALESCE(d.exchange_usdt_tx, d.bybit_usdt_tx) AS exchange_usdt_tx,
-                    d.exchange_trx_tx
-                """ + fromClause + where + " ORDER BY d.id DESC LIMIT :limit OFFSET :offset";
+        String sql = DEPOSIT_SELECT_CLAUSE + DEPOSIT_FROM_CLAUSE + where + " ORDER BY d.id DESC LIMIT :limit OFFSET :offset";
 
-        List<DepositDto> items = jdbc.query(sql, params, (rs, i) -> {
-            Long ts = getNullableLong(rs, "timestamp");
-            return new DepositDto(
-                    rs.getLong("id"),
-                    ts != null ? Instant.ofEpochMilli(ts) : null,
-                    rs.getString("balance_type"),
-                    rs.getString("balance_label"),
-                    rs.getString("telegram_username"),
-                    rs.getString("telegram_first_name"),
-                    rs.getLong("activation_fee_sun"),
-                    rs.getString("status"),
-                    rs.getString("deposit_type"),
-                    rs.getLong("amount_sun"),
-                    getNullableLong(rs, "original_amount"),
-                    rs.getString("exchange_provider"),
-                    rs.getString("exchange_order_id"),
-                    getNullableLong(rs, "exchange_send_amount"),
-                    rs.getBigDecimal("usdt_to_trx_rate"),
-                    rs.getString("wallet_to"),
-                    rs.getString("wallet_from"),
-                    rs.getString("exchange_deposit_address"),
-                    rs.getString("exchange_payout_address"),
-                    rs.getString("tx_id"),
-                    rs.getString("exchange_usdt_tx"),
-                    rs.getString("exchange_trx_tx")
-            );
-        });
+        List<DepositDto> items = jdbc.query(sql, params, this::mapDepositRow);
 
         return PageResponse.of(items, safePage, safeSize, total);
+    }
+
+    private DepositDto mapDepositRow(ResultSet rs, int rowNum) throws SQLException {
+        Long ts = getNullableLong(rs, "timestamp");
+        String status = rs.getString("status");
+        String depositType = rs.getString("deposit_type");
+        Long rawAmount = getNullableLong(rs, "raw_amount_sun");
+        Long originalAmount = getNullableLong(rs, "original_amount");
+        String rawExchangeUsdtTx = rs.getString("raw_exchange_usdt_tx");
+        String bybitUsdtTx = rs.getString("bybit_usdt_tx");
+        String exchangeTrxTx = rs.getString("exchange_trx_tx");
+        String bybitTransferId = rs.getString("bybit_transfer_id");
+        String bybitOrderId = rs.getString("bybit_order_id");
+
+        UsdtDepositRetryPolicy.Eligibility eligibility = UsdtDepositRetryPolicy.evaluateRaw(
+                depositType,
+                status,
+                rawAmount,
+                originalAmount,
+                rawExchangeUsdtTx,
+                bybitUsdtTx,
+                exchangeTrxTx,
+                bybitTransferId,
+                bybitOrderId
+        );
+
+        return new DepositDto(
+                rs.getLong("id"),
+                ts != null ? Instant.ofEpochMilli(ts) : null,
+                rs.getString("balance_type"),
+                rs.getString("balance_label"),
+                rs.getString("telegram_username"),
+                rs.getString("telegram_first_name"),
+                rs.getLong("activation_fee_sun"),
+                status,
+                depositType,
+                rs.getLong("amount_sun"),
+                originalAmount,
+                rs.getString("exchange_provider"),
+                rs.getString("exchange_order_id"),
+                getNullableLong(rs, "exchange_send_amount"),
+                rs.getBigDecimal("usdt_to_trx_rate"),
+                rs.getString("wallet_to"),
+                rs.getString("wallet_from"),
+                rs.getString("exchange_deposit_address"),
+                rs.getString("exchange_payout_address"),
+                rs.getString("tx_id"),
+                rs.getString("exchange_usdt_tx"),
+                exchangeTrxTx,
+                eligibility.retryable(),
+                eligibility.listBlockedReason()
+        );
     }
 
     public PageResponse<WithdrawalDto> getWithdrawals(

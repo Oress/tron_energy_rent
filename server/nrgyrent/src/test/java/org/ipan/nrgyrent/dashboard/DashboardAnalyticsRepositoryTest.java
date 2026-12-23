@@ -112,6 +112,7 @@ class DashboardAnalyticsRepositoryTest {
                     exchange_trx_tx VARCHAR(255),
                     bybit_order_id VARCHAR(255),
                     bybit_usdt_tx VARCHAR(255),
+                    bybit_transfer_id VARCHAR(255),
                     usdt_to_trx_rate DECIMAL(20, 6),
                     activation_fee_sun BIGINT,
                     timestamp BIGINT
@@ -191,8 +192,8 @@ class DashboardAnalyticsRepositoryTest {
                 INSERT INTO nrg_referral_commissions VALUES (1, 552, 500, 500000, 'PENDING');
                 INSERT INTO nrg_referral_commission_deposits VALUES (1, 100, 14165000, TIMESTAMP '2026-12-06 02:00:00');
                 INSERT INTO nrg_manual_balance_changes VALUES (1, 101, 1, 10000000, 16199000, TIMESTAMP '2026-12-05 10:00:00');
-                INSERT INTO nrg_deposit_transactions VALUES (1103, 'TDEP1', 'TFROM1', 186474000, 'deptx1', 'USDT', 50000000, 'USDT_ORDER_COMPLETED', 'BYBIT', 'BYB-1', 'TEXDEP', 'TEXPAY', 50000000, 'usdttx1', 'trxtx1', NULL, NULL, 0.268100, 0, 1796550000000);
-                INSERT INTO nrg_deposit_transactions VALUES (1102, 'TDEP1', 'TFROM1', 90000000, 'deptx0', 'USDT', 25000000, 'USDT_ORDER_COMPLETED', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'LEGACY-BYB-1', 'legacyusdttx', 0.270000, 0, 1796540000000);
+                INSERT INTO nrg_deposit_transactions VALUES (1103, 'TDEP1', 'TFROM1', 186474000, 'deptx1', 'USDT', 50000000, 'USDT_ORDER_COMPLETED', 'BYBIT', 'BYB-1', 'TEXDEP', 'TEXPAY', 50000000, 'usdttx1', 'trxtx1', NULL, NULL, NULL, 0.268100, 0, 1796550000000);
+                INSERT INTO nrg_deposit_transactions VALUES (1102, 'TDEP1', 'TFROM1', 90000000, 'deptx0', 'USDT', 25000000, 'USDT_ORDER_COMPLETED', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'LEGACY-BYB-1', 'legacyusdttx', NULL, 0.270000, 0, 1796540000000);
                 INSERT INTO nrg_withdrawal_orders VALUES (356, 1, 100, 10000000, 1000000, 'TWREC1', 'COMPLETED', 'wtx1', TIMESTAMP '2026-12-06 10:00:00');
                 INSERT INTO nrg_autodelegation_sessions VALUES (312, 1, 'TAUTO1', 'ITRX', 'ACTIVE', TRUE, TIMESTAMP '2026-12-01 08:00:00');
                 INSERT INTO nrg_aml_verifications VALUES (481, 1, 100, 1, 'ELLIPTIC', 'TAML1', 5800000, 3814000, 'COMPLETED', 'COMPLETED', 'AML-1', 0.12, 'LOW', FALSE, TIMESTAMP '2026-12-06 13:00:00');
@@ -434,6 +435,41 @@ class DashboardAnalyticsRepositoryTest {
 
         // Invalid sortBy falls back safely to default profit DESC
         assertEquals(List.of(102L, 103L, 100L, 101L), sortedBalanceIds("1; DROP TABLE nrg_users", "bad"));
+    }
+
+    @Test
+    void computesDepositRetryEligibilityAndFindsSingleDepositById() throws Exception {
+        try (var st = connection.createStatement()) {
+            st.execute("""
+                    INSERT INTO nrg_deposit_transactions VALUES (1104, 'TDEP1', 'TFROM1', NULL, 'deptx_ff_fail', 'USDT', 30000000, 'USDT_EXCHANGE_PREPARATION_FAILED', 'FIXEDFLOAT', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 1796560000000);
+                    INSERT INTO nrg_deposit_transactions VALUES (1105, 'TDEP1', 'TFROM1', NULL, 'deptx_ff_sent', 'USDT', 30000000, 'USDT_FF_REVIEW_REQUIRED', 'FIXEDFLOAT', 'FF-9', 'TEXDEP', 'TEXPAY', 30000000, 'ff_sent_tx', NULL, NULL, NULL, NULL, NULL, 0, 1796565000000);
+                    INSERT INTO nrg_deposit_transactions VALUES (1106, 'TDEP1', 'TFROM1', NULL, 'deptx_ff_unsent', 'USDT', 30000000, 'USDT_FF_REVIEW_REQUIRED', 'FIXEDFLOAT', 'FF-10', 'TEXDEP', 'TEXPAY', 30000000, NULL, NULL, NULL, NULL, NULL, NULL, 0, 1796566000000);
+                    INSERT INTO nrg_deposit_transactions VALUES (1107, 'TDEP1', 'TFROM1', 50000000, 'deptx_trx', 'TRX', NULL, 'COMPLETED', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 1796567000000);
+                    """);
+        }
+
+        var completed = repository.findDepositById(1103L).orElseThrow();
+        assertFalse(completed.retryable());
+        assertNull(completed.retryBlockedReason());
+
+        var ffFailed = repository.findDepositById(1104L).orElseThrow();
+        assertTrue(ffFailed.retryable());
+        assertNull(ffFailed.retryBlockedReason());
+        assertEquals("FIXEDFLOAT", ffFailed.exchangeProvider());
+
+        var ffSentReview = repository.findDepositById(1105L).orElseThrow();
+        assertFalse(ffSentReview.retryable());
+        assertNotNull(ffSentReview.retryBlockedReason());
+
+        var ffUnsentReview = repository.findDepositById(1106L).orElseThrow();
+        assertTrue(ffUnsentReview.retryable());
+        assertNull(ffUnsentReview.retryBlockedReason());
+
+        var trx = repository.findDepositById(1107L).orElseThrow();
+        assertFalse(trx.retryable());
+        assertNull(trx.retryBlockedReason());
+
+        assertTrue(repository.findDepositById(999999L).isEmpty());
     }
 
     private List<Long> sortedBalanceIds(String sortBy, String sortDir) {

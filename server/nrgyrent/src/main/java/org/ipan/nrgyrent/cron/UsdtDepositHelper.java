@@ -25,6 +25,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.TreeMap;
 
 @Configuration
@@ -110,9 +111,22 @@ public class UsdtDepositHelper {
         byDepositAddress.makeDeposit(depositSun);
         balanceRepo.save(byDepositAddress);
 
-        AppUser byBalanceId = userRepo.findByBalanceId(byDepositAddress.getId());
-        UserState orCreateUserState = telegramState.getOrCreateUserState(byBalanceId.getTelegramId());
-        telegramMessages.sendTopupUsdtNotification(orCreateUserState, depositTransaction);
+        Set<AppUser> recipients;
+        if (BalanceType.GROUP.equals(byDepositAddress.getType())) {
+            recipients = userRepo.findAllByGroupBalanceId(byDepositAddress.getId());
+        } else {
+            AppUser byBalanceId = userRepo.findByBalanceId(byDepositAddress.getId());
+            recipients = byBalanceId == null ? Set.of() : Set.of(byBalanceId);
+        }
+        for (AppUser recipient : recipients) {
+            try {
+                UserState orCreateUserState = telegramState.getOrCreateUserState(recipient.getTelegramId());
+                telegramMessages.sendTopupUsdtNotification(orCreateUserState, depositTransaction);
+            } catch (Exception e) {
+                logger.error("Bybit completion notice failed: depositId={}, telegramId={}",
+                        depositTransaction.getId(), recipient.getTelegramId(), e);
+            }
+        }
 
         logger.info("Bybit. Order data: {}", result);
         return result;

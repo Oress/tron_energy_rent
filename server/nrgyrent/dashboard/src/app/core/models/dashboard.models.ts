@@ -116,6 +116,28 @@ export interface DepositItem {
   txId: string;
   exchangeUsdtTx: string | null;
   exchangeTrxTx: string | null;
+  retryable: boolean;
+  retryBlockedReason: string | null;
+}
+
+export interface DepositRetryProviderOption {
+  id: string;
+  label: string;
+  configured: boolean;
+  unavailableReason: string | null;
+}
+
+export interface DepositRetryOptionsResponse {
+  defaultProvider: string | null;
+  providers: DepositRetryProviderOption[];
+}
+
+export interface RetryDepositResponse {
+  deposit: DepositItem | null;
+  previousProvider: string | null;
+  previousStatus: string | null;
+  targetProvider: string;
+  message: string;
 }
 
 export interface WithdrawalItem {

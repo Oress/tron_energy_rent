@@ -1,6 +1,8 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   computed,
   effect,
   inject,
@@ -8,9 +10,11 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Subscription } from 'rxjs';
 import {
   CashflowCounts,
   DepositItem,
+  DepositRetryOptionsResponse,
   ManualAdjustmentItem,
   PageResponse,
   WithdrawalItem,
@@ -19,8 +23,10 @@ import { LocalDatePipe } from '../../core/pipes/local-date.pipe';
 import { TrxPipe } from '../../core/pipes/trx.pipe';
 import { DashboardApiService } from '../../core/services/dashboard-api.service';
 import { FilterStateService } from '../../core/services/filter-state.service';
+import { ToastService } from '../../core/services/toast.service';
 import {
   NrgBadgeComponent,
+  NrgButtonComponent,
   NrgCardComponent,
   NrgCopyChipComponent,
   NrgDataTableComponent,
@@ -30,6 +36,7 @@ import {
   NrgSkeletonComponent,
   NrgTabItem,
 } from '../../ui';
+import { DepositRetryDialogComponent } from './deposit-retry-dialog.component';
 
 type CashflowTab = 'deposits' | 'withdrawals' | 'manual';
 
@@ -42,12 +49,14 @@ type CashflowTab = 'deposits' | 'withdrawals' | 'manual';
     LocalDatePipe,
     NrgCardComponent,
     NrgBadgeComponent,
+    NrgButtonComponent,
     NrgCopyChipComponent,
     NrgSegmentedTabsComponent,
     NrgDataTableComponent,
     NrgPaginationComponent,
     NrgEmptyStateComponent,
     NrgSkeletonComponent,
+    DepositRetryDialogComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -71,17 +80,30 @@ type CashflowTab = 'deposits' | 'withdrawals' | 'manual';
             />
           </div>
           @if (activeTab() === 'deposits') {
-            <div class="cf-ex-pills">
-              @for (p of exchangeProviders; track p.id) {
-                <button
-                  type="button"
-                  class="cf-ex-pill nrg-label-sm"
-                  [class.cf-ex-pill--active]="exchangeProvider() === p.id"
-                  (click)="selectExchangeProvider(p.id)"
-                >
-                  {{ p.label }}
-                </button>
-              }
+            <div class="cf-ex-controls">
+              <div class="cf-ex-pills">
+                @for (p of exchangeProviders; track p.id) {
+                  <button
+                    type="button"
+                    class="cf-ex-pill nrg-label-sm"
+                    [class.cf-ex-pill--active]="exchangeProvider() === p.id"
+                    (click)="selectExchangeProvider(p.id)"
+                  >
+                    {{ p.label }}
+                  </button>
+                }
+              </div>
+              <nrg-button
+                variant="icon"
+                ariaLabel="Обновить список депозитов"
+                title="Обновить"
+                [loading]="loading()"
+                (clicked)="refreshList()"
+              >
+                @if (!loading()) {
+                  <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+                }
+              </nrg-button>
             </div>
           }
         </div>
@@ -152,6 +174,34 @@ type CashflowTab = 'deposits' | 'withdrawals' | 'manual';
                         {{ d.status || 'COMPLETED' }}
                       </nrg-badge>
                     </div>
+
+                    @if (d.retryable) {
+                      <div class="cf-action-row">
+                        <span class="nrg-label-sm nrg-text-secondary">
+                          Доступен перезапуск обмена с выбором провайдера
+                        </span>
+                        <nrg-button
+                          variant="primary"
+                          size="sm"
+                          (clicked)="openRetryDialog(d, $event)"
+                        >
+                          <span class="material-symbols-outlined cf-btn-icon" aria-hidden="true">
+                            replay
+                          </span>
+                          Перезапустить
+                        </nrg-button>
+                      </div>
+                    } @else if (d.retryBlockedReason) {
+                      <div class="cf-retry-notice" role="status">
+                        <span
+                          class="material-symbols-outlined cf-retry-notice__icon"
+                          aria-hidden="true"
+                        >
+                          info
+                        </span>
+                        <span class="nrg-label-sm">{{ d.retryBlockedReason }}</span>
+                      </div>
+                    }
 
                     <!-- Expandable Swap & 3-Step Traceability Pipeline -->
                     @if (isExpanded(d.id)) {
@@ -422,6 +472,18 @@ type CashflowTab = 'deposits' | 'withdrawals' | 'manual';
           }
         }
       }
+
+      <nrg-deposit-retry-dialog
+        [deposit]="retryTarget()"
+        [ownerLabel]="retryTarget() ? formatDepositOwner(retryTarget()!) : '—'"
+        [providers]="retryOptions()?.providers ?? []"
+        [defaultProvider]="retryOptions()?.defaultProvider ?? null"
+        [optionsLoading]="retryOptionsLoading()"
+        [submitting]="retrySubmitting()"
+        [errorMessage]="retryError()"
+        (confirmed)="onConfirmRetry($event)"
+        (closed)="closeRetryDialog()"
+      />
     </div>
   `,
   styles: `
@@ -461,6 +523,13 @@ type CashflowTab = 'deposits' | 'withdrawals' | 'manual';
 
     .cf-search-input {
       padding-left: 34px;
+    }
+
+    .cf-ex-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
     }
 
     .cf-ex-pills {
@@ -564,6 +633,38 @@ type CashflowTab = 'deposits' | 'withdrawals' | 'manual';
     .cf-arrow-sm {
       font-size: 14px;
       color: var(--nrg-on-surface-variant);
+    }
+
+    .cf-action-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: var(--nrg-radius-md);
+      background: var(--nrg-primary-soft);
+      border: 1px solid var(--nrg-primary-border);
+    }
+
+    .cf-btn-icon {
+      font-size: 16px;
+    }
+
+    .cf-retry-notice {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: var(--nrg-radius-md);
+      background: var(--nrg-warning-soft);
+      border: 1px solid var(--nrg-warning-border);
+      color: var(--nrg-warning);
+    }
+
+    .cf-retry-notice__icon {
+      font-size: 16px;
+      flex-shrink: 0;
     }
 
     .cf-swap-grid {
@@ -675,12 +776,15 @@ type CashflowTab = 'deposits' | 'withdrawals' | 'manual';
 })
 export class CashflowPageComponent {
   private readonly api = inject(DashboardApiService);
+  private readonly toast = inject(ToastService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly filterState = inject(FilterStateService);
 
   readonly activeTab = signal<CashflowTab>('deposits');
   readonly searchInput = signal('');
   readonly debouncedSearch = signal('');
   readonly exchangeProvider = signal('');
+  readonly reloadTick = signal(0);
   readonly page = linkedSignal(() => {
     this.filterState.criteria();
     this.activeTab();
@@ -696,6 +800,12 @@ export class CashflowPageComponent {
   readonly manualPage = signal<PageResponse<ManualAdjustmentItem> | null>(null);
   readonly expandedIds = signal<Set<number>>(new Set());
 
+  readonly retryTarget = signal<DepositItem | null>(null);
+  readonly retryOptions = signal<DepositRetryOptionsResponse | null>(null);
+  readonly retryOptionsLoading = signal(false);
+  readonly retrySubmitting = signal(false);
+  readonly retryError = signal<string | null>(null);
+
   readonly exchangeProviders = [
     { id: '', label: 'Все' },
     { id: 'BYBIT', label: 'BYBIT' },
@@ -703,6 +813,9 @@ export class CashflowPageComponent {
   ];
 
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private followUpRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryOptionsSub: Subscription | null = null;
+  private retrySubmitSub: Subscription | null = null;
 
   readonly tabs = computed<NrgTabItem[]>(() => {
     const c = this.counts();
@@ -714,6 +827,13 @@ export class CashflowPageComponent {
   });
 
   constructor() {
+    this.destroyRef.onDestroy(() => {
+      if (this.debounceTimer) clearTimeout(this.debounceTimer);
+      if (this.followUpRefreshTimer) clearTimeout(this.followUpRefreshTimer);
+      this.retryOptionsSub?.unsubscribe();
+      this.retrySubmitSub?.unsubscribe();
+    });
+
     effect(() => {
       const c = this.filterState.criteria();
       const fromUtc = this.filterState.fromUtc();
@@ -737,6 +857,7 @@ export class CashflowPageComponent {
       const q = this.debouncedSearch();
       const ex = this.exchangeProvider();
       const p = this.page();
+      this.reloadTick();
 
       this.loading.set(true);
       const queryWindow = {
@@ -799,6 +920,98 @@ export class CashflowPageComponent {
   selectExchangeProvider(id: string): void {
     this.exchangeProvider.set(id);
     this.page.set(0);
+  }
+
+  refreshList(): void {
+    this.reloadTick.update((n) => n + 1);
+  }
+
+  openRetryDialog(deposit: DepositItem, event?: Event): void {
+    event?.stopPropagation();
+    this.retryError.set(null);
+    this.retryTarget.set(deposit);
+    this.loadRetryOptions();
+  }
+
+  closeRetryDialog(): void {
+    if (this.retrySubmitting()) return;
+    this.retryTarget.set(null);
+    this.retryError.set(null);
+  }
+
+  onConfirmRetry(payload: { depositId: number; provider: string }): void {
+    if (this.retrySubmitting()) return;
+    this.retrySubmitting.set(true);
+    this.retryError.set(null);
+    this.retrySubmitSub?.unsubscribe();
+
+    this.retrySubmitSub = this.api.retryDeposit(payload.depositId, payload.provider).subscribe({
+      next: (res) => {
+        this.retrySubmitting.set(false);
+        this.retryTarget.set(null);
+        this.retryError.set(null);
+        if (res.deposit) {
+          this.patchDepositInList(res.deposit);
+        }
+        this.toast.show(res.message, 'success', 3500);
+        this.scheduleFollowUpRefresh();
+      },
+      error: (err: unknown) => {
+        this.retrySubmitting.set(false);
+        const message = this.extractErrorMessage(err);
+        this.retryError.set(message);
+        if (err instanceof HttpErrorResponse && err.status === 409) {
+          this.refreshList();
+        }
+      },
+    });
+  }
+
+  private loadRetryOptions(): void {
+    this.retryOptionsLoading.set(true);
+    this.retryOptionsSub?.unsubscribe();
+    this.retryOptionsSub = this.api.getDepositRetryOptions().subscribe({
+      next: (res) => {
+        this.retryOptions.set(res);
+        this.retryOptionsLoading.set(false);
+      },
+      error: () => {
+        this.retryOptionsLoading.set(false);
+        if (!this.retryOptions()) {
+          this.retryError.set('Не удалось загрузить список доступных провайдеров');
+        }
+      },
+    });
+  }
+
+  private patchDepositInList(updated: DepositItem): void {
+    this.depositsPage.update((page) => {
+      if (!page) return page;
+      return {
+        ...page,
+        items: page.items.map((item) => (item.id === updated.id ? updated : item)),
+      };
+    });
+  }
+
+  private scheduleFollowUpRefresh(): void {
+    if (this.followUpRefreshTimer) clearTimeout(this.followUpRefreshTimer);
+    this.followUpRefreshTimer = setTimeout(() => {
+      this.followUpRefreshTimer = null;
+      if (this.activeTab() === 'deposits') {
+        this.refreshList();
+      }
+    }, 4000);
+  }
+
+  private extractErrorMessage(err: unknown): string {
+    if (err instanceof HttpErrorResponse) {
+      const body = err.error;
+      if (body && typeof body === 'object' && typeof body.message === 'string' && body.message.trim()) {
+        return body.message.trim();
+      }
+    }
+    return 'Не удалось перезапустить депозит. Попробуйте позже.';
   }
 
   toggleExpand(id: number): void {
