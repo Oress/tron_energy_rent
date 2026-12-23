@@ -17,12 +17,14 @@ import {
   PeriodPreset,
   ProviderFilter,
 } from '../../core/models/dashboard.models';
+import { ClipboardService } from '../../core/services/clipboard.service';
 import { DashboardApiService } from '../../core/services/dashboard-api.service';
 import {
   computePresetRange,
   DEFAULT_PERIOD_PRESET,
   FilterStateService,
 } from '../../core/services/filter-state.service';
+import { ToastService } from '../../core/services/toast.service';
 import { NrgBadgeComponent } from '../badge/nrg-badge.component';
 import { NrgButtonComponent } from '../button/nrg-button.component';
 
@@ -530,6 +532,8 @@ import { NrgButtonComponent } from '../button/nrg-button.component';
 export class NrgFilterSheetComponent {
   readonly filterState = inject(FilterStateService);
   private readonly api = inject(DashboardApiService);
+  private readonly clipboard = inject(ClipboardService);
+  private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -756,12 +760,17 @@ export class NrgFilterSheetComponent {
   }
 
   async pasteLookup(): Promise<void> {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text) this.orderLookup.set(text.trim());
-    } catch {
-      // clipboard permission denied
+    const text = await this.clipboard.readText();
+    if (text === null) {
+      this.toast.show('Вставьте вручную (Ctrl+V / ⌘V)', 'default');
+      return;
     }
+    const trimmed = text.trim();
+    if (!trimmed) {
+      this.toast.show('Буфер обмена пуст', 'default');
+      return;
+    }
+    this.orderLookup.set(trimmed);
   }
 
   goInspect(): void {

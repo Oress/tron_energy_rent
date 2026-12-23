@@ -1,11 +1,12 @@
 import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { App } from './app';
 import { TrxPipe } from './core/pipes/trx.pipe';
 import { ShortHashPipe } from './core/pipes/short-hash.pipe';
 import { BROWSER_STORAGE } from './core/services/browser-storage.service';
+import { ClipboardService } from './core/services/clipboard.service';
 import {
   computePresetRange,
   FilterStateService,
@@ -13,12 +14,15 @@ import {
   parseStoredGlobalFilter,
 } from './core/services/filter-state.service';
 import { SORTINGS_STORAGE_KEY, SortStateService } from './core/services/sort-state.service';
+import { ToastService } from './core/services/toast.service';
+import { AmlPageComponent } from './features/aml/aml.page';
+import { CashflowPageComponent } from './features/cashflow/cashflow.page';
 import { LoginPageComponent } from './features/login/login.page';
 import { OrderInspectorPageComponent } from './features/order-inspector/order-inspector.page';
 import { OrdersPageComponent } from './features/orders/orders.page';
 import { OverviewPageComponent } from './features/overview/overview.page';
 import { USERS_PROFIT_SORT_KEY, UsersPageComponent } from './features/users/users.page';
-import { NrgFilterSheetComponent, NrgSegmentedTabsComponent } from './ui';
+import { NrgCopyChipComponent, NrgFilterSheetComponent, NrgSegmentedTabsComponent } from './ui';
 
 describe('NRGYRent Ops Dashboard', () => {
   const clearPersistedState = () => {
@@ -795,4 +799,384 @@ describe('NRGYRent Ops Dashboard', () => {
     expect(fixture.componentInstance.isSelected('z_restored_user')).toBeTrue();
     httpMock.verify();
   });
+
+  it('ClipboardService falls back to execCommand when Clipboard API rejects or is unavailable', async () => {
+    const clipboardService = TestBed.inject(ClipboardService);
+    const execSpy = spyOn(document, 'execCommand').and.returnValue(true);
+
+    // 1. Empty string returns false without invoking copy
+    expect(await clipboardService.copy('')).toBeFalse();
+    expect(execSpy).not.toHaveBeenCalled();
+
+    // 2. When navigator.clipboard.writeText rejects, legacyCopy fallback succeeds and cleans up DOM
+    const writeSpy = spyOn(navigator.clipboard, 'writeText').and.returnValue(
+      Promise.reject(new DOMException('Denied', 'NotAllowedError')),
+    );
+    const okFallback = await clipboardService.copy('TADDR1234567890ABCDEF');
+    expect(writeSpy).toHaveBeenCalledWith('TADDR1234567890ABCDEF');
+    expect(execSpy).toHaveBeenCalledWith('copy');
+    expect(okFallback).toBeTrue();
+    expect(document.querySelectorAll('textarea[aria-hidden="true"]').length).toBe(0);
+
+    // 3. In insecure HTTP context (when async Clipboard API is unavailable), runs legacyCopy synchronously
+    writeSpy.calls.reset();
+    execSpy.calls.reset();
+    execSpy.and.returnValue(true);
+    spyOn(
+      clipboardService as unknown as { canUseAsyncClipboardWrite: () => boolean },
+      'canUseAsyncClipboardWrite',
+    ).and.returnValue(false);
+    const okInsecure = await clipboardService.copy('TADDR_HTTP_ONLY');
+    expect(writeSpy).not.toHaveBeenCalled();
+    expect(execSpy).toHaveBeenCalledWith('copy');
+    expect(okInsecure).toBeTrue();
+
+    // 4. When both Clipboard API and execCommand fail, returns false
+    execSpy.and.returnValue(false);
+    expect(await clipboardService.copy('TADDR_FAIL')).toBeFalse();
+  });
+
+  it('NrgCopyChipComponent reports real copy outcome with icon feedback and honest error toast', fakeAsync(() => {
+    const clipboard = TestBed.inject(ClipboardService);
+    const toast = TestBed.inject(ToastService);
+    const copySpy = spyOn(clipboard, 'copy').and.resolveTo(true);
+
+    const fixture = TestBed.createComponent(NrgCopyChipComponent);
+    fixture.componentRef.setInput('value', 'TQXb8f92kL1p9aQPxM9999');
+    fixture.componentRef.setInput('toastLabel', 'Адрес скопирован');
+    fixture.detectChanges();
+
+    const btn = fixture.nativeElement.querySelector('button.nrg-copy-chip') as HTMLButtonElement;
+    btn.click();
+    tick();
+    fixture.detectChanges();
+
+    expect(copySpy).toHaveBeenCalledWith('TQXb8f92kL1p9aQPxM9999');
+    expect(btn.hasAttribute('data-copied')).toBeTrue();
+    expect(btn.querySelector('.nrg-copy-chip__icon')?.textContent?.trim()).toBe('check');
+    expect(toast.messages().at(-1)).toEqual(
+      jasmine.objectContaining({ text: 'Адрес скопирован', tone: 'success' }),
+    );
+
+    // Feedback resets cleanly after timeout
+    tick(1800);
+    fixture.detectChanges();
+    expect(btn.hasAttribute('data-copied')).toBeFalse();
+    expect(btn.querySelector('.nrg-copy-chip__icon')?.textContent?.trim()).toBe('content_copy');
+
+    // Failed copy shows error state and error toast (never false success)
+    copySpy.and.resolveTo(false);
+    btn.click();
+    tick();
+    fixture.detectChanges();
+
+    expect(btn.hasAttribute('data-failed')).toBeTrue();
+    expect(btn.hasAttribute('data-copied')).toBeFalse();
+    expect(btn.querySelector('.nrg-copy-chip__icon')?.textContent?.trim()).toBe('error_outline');
+    expect(toast.messages().at(-1)).toEqual(
+      jasmine.objectContaining({ text: 'Не удалось скопировать', tone: 'error' }),
+    );
+
+    tick(2100);
+  }));
+
+  it('validates copy buttons on Orders, Order Inspector, Cashflow, Users, and AML screens', fakeAsync(() => {
+    const httpMock = TestBed.inject(HttpTestingController);
+    const clipboard = TestBed.inject(ClipboardService);
+    const toast = TestBed.inject(ToastService);
+    const router = TestBed.inject(Router);
+    const copied: string[] = [];
+    spyOn(clipboard, 'copy').and.callFake(async (text: string) => {
+      copied.push(text);
+      return true;
+    });
+    const navSpy = spyOn(router, 'navigate').and.resolveTo(true);
+
+    const clickCopyChip = (root: HTMLElement, fullValue: string) => {
+      const btn = root.querySelector<HTMLButtonElement>(
+        `button.nrg-copy-chip[title="${fullValue}"]`,
+      );
+      expect(btn).withContext(`Expected copy chip for ${fullValue}`).toBeTruthy();
+      btn!.click();
+      tick();
+    };
+
+    // 1. Orders screen (mobile card + desktop table + auto-delegation)
+    const sampleOrder = {
+      id: 701,
+      createdAt: '2026-12-10T10:00:00Z',
+      username: 'buyer1',
+      firstName: 'Max',
+      balanceType: 'INDIVIDUAL' as const,
+      balanceLabel: null,
+      txAmount: 1,
+      energyAmount: 65_000,
+      energyProvider: 'NETTS',
+      tariffLabel: 'Стандартный',
+      sunAmount: 3_500_000,
+      refCommissionSun: 0,
+      refProfitRemainderSun: 0,
+      profitSun: 1_500_000,
+      providerFeeSun: 2_000_000,
+      orderStatus: 'COMPLETED',
+      receiveAddress: 'TREC_ORDERS_1111111111111111111111',
+      serial: 'ord-serial-701',
+      txId: 'tx-orders-701-abcdef123456',
+      correlationId: 'corr-orders-701',
+      messageToUpdate: 101,
+      activationFeeSun: 0,
+      autodelegateSessionId: null,
+      depositAddress: 'TDEP_ORDERS_2222222222222222222222',
+    };
+
+    const ordFixture = TestBed.createComponent(OrdersPageComponent);
+    ordFixture.detectChanges();
+    httpMock.expectOne('/api/dashboard/autodelegation/sessions').flush([
+      {
+        id: 11,
+        userDisplay: '@auto_user',
+        username: 'auto_user',
+        firstName: 'Auto',
+        address: 'TAUTO_DELEGATE_3333333333333333333',
+        energyProvider: 'NETTS',
+        status: 'ACTIVE',
+        createdAt: '2026-12-10T09:00:00Z',
+      },
+    ]);
+    httpMock.expectOne((r) => r.url === '/api/dashboard/orders').flush({
+      page: { items: [sampleOrder], page: 0, size: 25, totalElements: 1, totalPages: 1 },
+      counts: { all: 1, refunded: 0, activeAutoDelegation: 1 },
+    });
+    ordFixture.detectChanges();
+
+    const ordEl = ordFixture.nativeElement as HTMLElement;
+    const depositChips = ordEl.querySelectorAll<HTMLButtonElement>(
+      `button.nrg-copy-chip[title="${sampleOrder.depositAddress}"]`,
+    );
+    expect(depositChips.length).toBe(2); // mobile card + desktop table
+    depositChips[0].click(); // mobile card inside interactive nrg-card
+    depositChips[1].click(); // desktop table inside clickable tr
+    clickCopyChip(ordEl, sampleOrder.receiveAddress);
+    clickCopyChip(ordEl, 'TAUTO_DELEGATE_3333333333333333333');
+    tick();
+    expect(navSpy).not.toHaveBeenCalled(); // copy clicks must not navigate away to inspector
+
+    // 2. Order Inspector screen (all 5 copy chips + paste fallback toast)
+    const inspFixture = TestBed.createComponent(OrderInspectorPageComponent);
+    inspFixture.detectChanges();
+    inspFixture.componentInstance.query.set('701');
+    inspFixture.componentInstance.runLookup();
+    httpMock.expectOne('/api/dashboard/orders/inspect?q=701').flush([sampleOrder]);
+    inspFixture.detectChanges();
+
+    const inspEl = inspFixture.nativeElement as HTMLElement;
+    clickCopyChip(inspEl, sampleOrder.receiveAddress);
+    clickCopyChip(inspEl, sampleOrder.depositAddress);
+    clickCopyChip(inspEl, sampleOrder.serial);
+    clickCopyChip(inspEl, sampleOrder.txId);
+    clickCopyChip(inspEl, sampleOrder.correlationId);
+
+    spyOn(clipboard, 'readText').and.resolveTo(null);
+    inspFixture.componentInstance.paste();
+    tick();
+    expect(toast.messages().at(-1)?.text).toContain('Вставьте вручную');
+
+    // 3. Cashflow screen (Deposits 7 chips + Withdrawals 2 chips)
+    const cfFixture = TestBed.createComponent(CashflowPageComponent);
+    cfFixture.detectChanges();
+    httpMock.expectOne((r) => r.url === '/api/dashboard/cashflow/counts').flush({
+      deposits: 1,
+      withdrawals: 1,
+      manualAdjustments: 0,
+    });
+    httpMock.expectOne((r) => r.url === '/api/dashboard/cashflow/deposits').flush({
+      items: [
+        {
+          id: 901,
+          createdAt: '2026-12-10T10:00:00Z',
+          balanceType: 'INDIVIDUAL',
+          balanceLabel: null,
+          username: 'dep_user',
+          firstName: 'Dep',
+          activationFeeSun: 0,
+          status: 'COMPLETED',
+          depositType: 'USDT',
+          amountSun: 100_000_000,
+          originalAmountSun: 25_000_000,
+          exchangeProvider: 'BYBIT',
+          exchangeOrderId: 'EX-901',
+          exchangeSendAmountSun: 25_000_000,
+          usdtToTrxRate: 4.0,
+          walletTo: 'TWALLET_TO_11111111111111111111111',
+          walletFrom: 'TWALLET_FROM_222222222222222222222',
+          exchangeDepositAddress: 'TEXCH_DEP_333333333333333333333333',
+          exchangePayoutAddress: 'TEXCH_PAY_444444444444444444444444',
+          txId: 'tx_dep_main_55555555555555555555',
+          exchangeUsdtTx: 'tx_dep_usdt_66666666666666666666',
+          exchangeTrxTx: 'tx_dep_trx_777777777777777777777',
+        },
+      ],
+      page: 0,
+      size: 25,
+      totalElements: 1,
+      totalPages: 1,
+    });
+    cfFixture.detectChanges();
+
+    const cfEl = cfFixture.nativeElement as HTMLElement;
+    expect(cfFixture.componentInstance.isExpanded(901)).toBeTrue();
+    clickCopyChip(cfEl, 'TWALLET_FROM_222222222222222222222');
+    clickCopyChip(cfEl, 'TWALLET_TO_11111111111111111111111');
+    clickCopyChip(cfEl, 'tx_dep_main_55555555555555555555');
+    clickCopyChip(cfEl, 'TEXCH_DEP_333333333333333333333333');
+    clickCopyChip(cfEl, 'tx_dep_usdt_66666666666666666666');
+    clickCopyChip(cfEl, 'TEXCH_PAY_444444444444444444444444');
+    clickCopyChip(cfEl, 'tx_dep_trx_777777777777777777777');
+    expect(cfFixture.componentInstance.isExpanded(901)).toBeTrue(); // copy does not collapse card
+
+    cfFixture.componentInstance.onTabChange('withdrawals');
+    cfFixture.detectChanges();
+    httpMock.expectOne((r) => r.url === '/api/dashboard/cashflow/withdrawals').flush({
+      items: [
+        {
+          id: 902,
+          createdAt: '2026-12-10T11:00:00Z',
+          username: 'w_user',
+          firstName: 'W',
+          balanceType: 'INDIVIDUAL',
+          balanceLabel: null,
+          sunAmount: 50_000_000,
+          feeSunAmount: 1_000_000,
+          status: 'COMPLETED',
+          receiveAddress: 'TWITHDRAW_REC_88888888888888888888',
+          txId: 'tx_withdraw_99999999999999999999',
+        },
+      ],
+      page: 0,
+      size: 25,
+      totalElements: 1,
+      totalPages: 1,
+    });
+    cfFixture.detectChanges();
+
+    clickCopyChip(cfEl, 'TWITHDRAW_REC_88888888888888888888');
+    clickCopyChip(cfEl, 'tx_withdraw_99999999999999999999');
+
+    // 4. Users screen (unassigned tab Telegram ID copy chip)
+    const usrFixture = TestBed.createComponent(UsersPageComponent);
+    usrFixture.detectChanges();
+    httpMock.expectOne((r) => r.url === '/api/dashboard/users/counts').flush({
+      balances: 0,
+      referrers: 0,
+      referralsTotal: 0,
+      payouts: 0,
+      withoutReferral: 1,
+    });
+    httpMock.expectOne((r) => r.url === '/api/dashboard/users/profitability').flush({
+      items: [],
+      page: 0,
+      size: 25,
+      totalElements: 0,
+      totalPages: 0,
+    });
+    usrFixture.componentInstance.onTabChange('unassigned');
+    usrFixture.detectChanges();
+    httpMock.expectOne('/api/dashboard/users/without-referral').flush([
+      {
+        telegramId: 987654321,
+        username: 'tg_copy_user',
+        firstName: 'Ivan',
+        balanceId: 10,
+        groupBalanceId: null,
+      },
+    ]);
+    usrFixture.detectChanges();
+
+    clickCopyChip(usrFixture.nativeElement as HTMLElement, '987654321');
+    expect(toast.messages().at(-1)?.text).toBe('Telegram ID скопирован');
+
+    // 5. AML screen (checks wallet address + auto-AML watched address)
+    const amlFixture = TestBed.createComponent(AmlPageComponent);
+    amlFixture.detectChanges();
+    httpMock.expectOne('/api/dashboard/aml/auto-sessions').flush([
+      {
+        sessionId: 50,
+        watchedAddress: 'TAML_WATCHED_111111111111111111111',
+        thresholdUsdt: 1000,
+        userTelegramId: 555,
+        username: 'aml_watch',
+        firstName: 'Watch',
+        amlProvider: 'BITOK',
+        balanceTrx: 12.5,
+        sessionCreatedAt: '2026-12-01T10:00:00Z',
+        amlChecksLast24h: 2,
+        lastAmlCheckAt: '2026-12-10T09:00:00Z',
+      },
+    ]);
+    httpMock.expectOne((r) => r.url === '/api/dashboard/aml/checks').flush({
+      page: {
+        items: [
+          {
+            id: 601,
+            createdAt: '2026-12-10T10:00:00Z',
+            username: 'aml_user',
+            firstName: 'Aml',
+            balanceType: 'INDIVIDUAL',
+            balanceLabel: null,
+            provider: 'ELLIPTIC',
+            tariffLabel: 'Standard',
+            walletAddress: 'TAML_CHECK_22222222222222222222222',
+            paidSun: 5_000_000,
+            profitSun: 2_000_000,
+            feeSun: 3_000_000,
+            status: 'COMPLETED',
+            paymentStatus: 'PAID',
+            clientOrderId: 'AML-601',
+            riskScore: 10,
+            riskLevel: 'LOW',
+            sanctioned: false,
+          },
+        ],
+        page: 0,
+        size: 25,
+        totalElements: 1,
+        totalPages: 1,
+      },
+      periodProfitSun: 2_000_000,
+      totalChecks: 1,
+      activeAutoAmlCount: 1,
+    });
+    amlFixture.detectChanges();
+
+    const amlEl = amlFixture.nativeElement as HTMLElement;
+    clickCopyChip(amlEl, 'TAML_CHECK_22222222222222222222222');
+    clickCopyChip(amlEl, 'TAML_WATCHED_111111111111111111111');
+
+    expect(copied).toEqual([
+      sampleOrder.depositAddress,
+      sampleOrder.depositAddress,
+      sampleOrder.receiveAddress,
+      'TAUTO_DELEGATE_3333333333333333333',
+      sampleOrder.receiveAddress,
+      sampleOrder.depositAddress,
+      sampleOrder.serial,
+      sampleOrder.txId,
+      sampleOrder.correlationId,
+      'TWALLET_FROM_222222222222222222222',
+      'TWALLET_TO_11111111111111111111111',
+      'tx_dep_main_55555555555555555555',
+      'TEXCH_DEP_333333333333333333333333',
+      'tx_dep_usdt_66666666666666666666',
+      'TEXCH_PAY_444444444444444444444444',
+      'tx_dep_trx_777777777777777777777',
+      'TWITHDRAW_REC_88888888888888888888',
+      'tx_withdraw_99999999999999999999',
+      '987654321',
+      'TAML_CHECK_22222222222222222222222',
+      'TAML_WATCHED_111111111111111111111',
+    ]);
+
+    tick(2100);
+    httpMock.verify();
+  }));
 });

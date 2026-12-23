@@ -4,8 +4,10 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { OrderItem } from '../../core/models/dashboard.models';
 import { LocalDatePipe } from '../../core/pipes/local-date.pipe';
 import { TrxPipe } from '../../core/pipes/trx.pipe';
+import { ClipboardService } from '../../core/services/clipboard.service';
 import { DashboardApiService } from '../../core/services/dashboard-api.service';
 import { FilterStateService } from '../../core/services/filter-state.service';
+import { ToastService } from '../../core/services/toast.service';
 import {
   NrgBadgeComponent,
   NrgButtonComponent,
@@ -508,6 +510,8 @@ import {
 })
 export class OrderInspectorPageComponent {
   private readonly api = inject(DashboardApiService);
+  private readonly clipboard = inject(ClipboardService);
+  private readonly toast = inject(ToastService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly filterState = inject(FilterStateService);
@@ -547,15 +551,18 @@ export class OrderInspectorPageComponent {
   }
 
   async paste(): Promise<void> {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text) {
-        this.query.set(text.trim());
-        this.runLookup();
-      }
-    } catch {
-      // ignore clipboard errors
+    const text = await this.clipboard.readText();
+    if (text === null) {
+      this.toast.show('Вставьте вручную (Ctrl+V / ⌘V)', 'default');
+      return;
     }
+    const trimmed = text.trim();
+    if (!trimmed) {
+      this.toast.show('Буфер обмена пуст', 'default');
+      return;
+    }
+    this.query.set(trimmed);
+    this.runLookup();
   }
 
   goBack(): void {
